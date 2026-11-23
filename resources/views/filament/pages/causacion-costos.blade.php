@@ -1021,7 +1021,6 @@
                     <div class="cc-causacion-value">
                         <label>
                             Valor a causar
-                            <span class="required">*</span>
                         </label>
 
                         <x-filament::input.wrapper prefix="$">
@@ -1344,7 +1343,7 @@
                     </div>
 
 
-                    @if(($confirmacionCausacion['valor_unitario'] ?? 0) > 0)
+                    @if(isset($confirmacionCausacion['valor_unitario']))
                         <div class="cc-confirm-row">
                             <span>Valor por estudiante</span>
 

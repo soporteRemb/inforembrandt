@@ -387,8 +387,7 @@
         }
 
         .payments-wrap {
-            max-height: 130px;
-            overflow-y: auto;
+            overflow: hidden;
         }
 
         .money-input {
@@ -459,9 +458,10 @@
         }
 
         .payments-body-scroll {
-            max-height: 180px;
+            max-height: 130px;
             overflow-y: auto;
             overflow-x: hidden;
+            scrollbar-gutter: stable;
         }
 
         .payments-table-body {
@@ -683,7 +683,7 @@
                 Resumen de cuenta
             </div>
 
-            {{-- Saldo anterior (aún no proviene de cartera) --}}
+            {{-- Saldo anterior --}}
             <div class="row-line">
                 <label>Saldo anterior</label>
 
@@ -691,7 +691,15 @@
                     type="text"
                     name="saldo_anterior"
                     class="input-control money-input"
-                    value="{{ number_format($asignacionCostos?->saldo_anterior ?? 0, 0, ',', '.') }}"
+                    value="{{ number_format(
+                        $movimientoSaldoAnterior?->valor_vigente_ficha
+                        ?? $ficha->saldo_anterior
+                        ?? 0,
+                        0,
+                        ',',
+                        '.'
+                    ) }}"
+                    @readonly($movimientoSaldoAnterior?->tarifa_extemporanea_ficha || $movimientoSaldoAnterior?->tiene_pago_confirmado)
                 >
             </div>
 
@@ -703,12 +711,19 @@
                     type="text"
                     name="matricula"
                     class="input-control money-input"
-                    value="{{ number_format($asignacionCostos?->matricula ?? 0, 0, ',', '.') }}"
-                    @disabled($movimientoMatricula?->tiene_pago_confirmado)
+                    value="{{ number_format(
+                        $movimientoMatricula?->valor_vigente_ficha
+                        ?? $asignacionCostos?->matricula
+                        ?? 0,
+                        0,
+                        ',',
+                        '.'
+                    ) }}"
+                    @readonly($movimientoMatricula?->tarifa_extemporanea_ficha || $movimientoMatricula?->tiene_pago_confirmado)
                 >
             </div>
 
-            {{-- Costos académicos --}}
+            {{-- Costos académicos: Plataforma de comunicación --}}
             <div class="row-line">
                 <label>Costos académicos</label>
 
@@ -716,8 +731,21 @@
                     type="text"
                     name="costos_academicos"
                     class="input-control money-input"
-                    value="{{ number_format($asignacionCostos?->costos_academicos ?? 0, 0, ',', '.') }}"
-                    @disabled($movimientoCostosAcademicos?->tiene_pago_confirmado)
+                    value="{{ number_format($valorPlataformaVisible, 0, ',', '.') }}"
+                    @readonly($movimientoCostosAcademicos?->tarifa_extemporanea_ficha || $movimientoCostosAcademicos?->tiene_pago_confirmado || (!$conceptoPlataforma && !$movimientoCostosAcademicos))
+                >
+            </div>
+
+            {{-- Póliza de seguro estudiantil --}}
+            <div class="row-line">
+                <label>Póliza de seguro estudiantil</label>
+
+                <input
+                    type="text"
+                    name="poliza_seguro_estudiantil"
+                    class="input-control money-input"
+                    value="{{ number_format($valorPolizaVisible, 0, ',', '.') }}"
+                    @readonly($movimientoPoliza?->tarifa_extemporanea_ficha || $movimientoPoliza?->tiene_pago_confirmado || (!$conceptoPoliza && !$movimientoPoliza))
                 >
             </div>
 
@@ -815,7 +843,7 @@
                     @endphp
                     @php
                         $columnaPension = $columnasPensiones[$numero];
-                        $valorPensionAsignada = $asignacionCostos?->{$columnaPension} ?? 0;
+                        $valorPensionAsignada = $pensionMes?->valor_vigente_ficha ?? $asignacionCostos?->{$columnaPension} ?? 0;
                     @endphp
 
                     <div class="row-line">
@@ -833,6 +861,7 @@
                             name="pensiones[{{ $numero }}]"
                             class="input-control money-input" 
                             value="{{ number_format($valorPensionAsignada, 0, ',', '.') }}"
+                            @readonly($pensionMes?->tarifa_extemporanea_ficha || $pensionMes?->tiene_pago_confirmado)
                             style="text-align:right;"
                         >
                     </div>
@@ -890,7 +919,7 @@
                 });
             @endphp
 
-            <div id="listaOtrosCostos">
+            <div id="listaOtrosCostos" class="mini-table-scroll">
                 @forelse($otrosCostosFiltrados as $movimiento)
                     <div
                         class="mini-table-row otro-costo-item"
@@ -907,18 +936,58 @@
                         <div>
                             <input
                                 type="text"
-                                name="otros_costos[{{ $movimiento->id }}]"
+                                name="otros_movimientos[{{ $movimiento->id }}]"
                                 class="input-control money-input input-otro-costo"
-                                value="{{ number_format($movimiento->valor ?? 0, 0, ',', '.') }}"
-                                @disabled($movimiento->tiene_pago_confirmado)
+                                value="{{ number_format($movimiento->valor_vigente_ficha ?? 0, 0, ',', '.') }}"
+                                @disabled($movimiento->tiene_pago_confirmado || $movimiento->tarifa_extemporanea_ficha)
                             >
                         </div>
                     </div>
                 @empty
-                    <div class="empty-mini-table">
-                        No hay otros costos causados.
-                    </div>
+                    @if($otrosCostosPendientes->isEmpty())
+                        <div class="empty-mini-table">
+                            No hay otros costos académicos registrados.
+                        </div>
+                    @endif
                 @endforelse
+
+
+                @foreach($otrosCostosPendientes as $otroCosto)
+                    <div
+                        class="mini-table-row otro-costo-item"
+                        data-nombre="{{ \Illuminate\Support\Str::upper(
+                            \Illuminate\Support\Str::ascii(
+                                $otroCosto->conceptoCobro?->descripcion
+                                ?? $otroCosto->nombre_concepto
+                                ?? ''
+                            )
+                        ) }}"
+                    >
+                        <div>
+                            {{ $otroCosto->conceptoCobro?->descripcion
+                                ?? $otroCosto->nombre_concepto
+                                ?? 'Concepto sin nombre' }}
+
+                            <span style="color:#6b7280; font-size:11px;">
+                                (pendiente)
+                            </span>
+                        </div>
+
+                        <div>
+                            <input
+                                type="text"
+                                name="otros_costos[{{ $otroCosto->id }}]"
+                                class="input-control money-input input-otro-costo"
+                                value="{{ number_format(
+                                    $otroCosto->valor_personalizado ?? 0,
+                                    0,
+                                    ',',
+                                    '.'
+                                ) }}"
+                            >
+                        </div>
+                    </div>
+                @endforeach
             </div>
 
             <div class="green-total" id="totalOtrosCostosBox">
@@ -927,7 +996,7 @@
                 <div style="text-align:right;">
                     <span id="totalOtrosCostosValor">
                         ${{ number_format(
-                            $totalOtrosMovimientos ?? 0,
+                            $totalOtrosCostosAsignadosVisible ?? 0,
                             0,
                             ',',
                             '.'
@@ -1167,14 +1236,23 @@
     }
 
     function sincronizarOtrasDeudas() {
-        const totalOtros = totalOtrosCostosActual();
-        const inputOtrasDeudas = document.querySelector('[name="otras_deudas"]');
+        let totalCausado = 0;
+
+        document.querySelectorAll(
+            'input[name^="otros_movimientos["]'
+        ).forEach(function (input) {
+            totalCausado += parseInt(soloNumeros(input.value), 10) || 0;
+        });
+
+        const inputOtrasDeudas = document.querySelector(
+            '[name="otras_deudas"]'
+        );
 
         if (inputOtrasDeudas) {
-            inputOtrasDeudas.value = formatoCOP(totalOtros);
+            inputOtrasDeudas.value = formatoCOP(totalCausado);
         }
 
-        return totalOtros;
+        return totalOtrosCostosActual();
     }
 
     function recalcularTotalOtrosCostos() {
@@ -1191,6 +1269,7 @@
             valorCampo('saldo_anterior') +
             valorCampo('matricula') +
             valorCampo('costos_academicos') +
+            valorCampo('poliza_seguro_estudiantil') +
             valorCampo('deudas') +
             valorCampo('otras_deudas') -
             valorCampo('abonos');
@@ -1212,13 +1291,11 @@
                 if (input.classList.contains('input-otro-costo')) {
                     recalcularTotalOtrosCostos();
                 }
-
-                recalcularTotalDeuda();
             });
         });
 
         recalcularTotalOtrosCostos();
-        recalcularTotalDeuda();
+        // El total pendiente proviene del cálculo financiero del controlador.
     });
 </script>
 

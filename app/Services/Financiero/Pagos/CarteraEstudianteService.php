@@ -6,6 +6,8 @@ use App\Models\MovimientoCarteraEstudiante;
 use App\Models\ReciboPago;
 use App\Models\SaldoFavorEstudiante;
 use App\Models\Student;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
 
@@ -85,8 +87,13 @@ class CarteraEstudianteService
     public function obtenerObligaciones(
         int $studentId,
         int $sedeId,
-        int $periodoLectivoId
+        int $periodoLectivoId,
+        CarbonInterface|string|null $fechaCorte = null
     ): SupportCollection {
+        $fechaConsulta = $fechaCorte !== null
+            ? Carbon::parse($fechaCorte)->endOfDay()
+            : now()->endOfDay();
+
         $movimientos = MovimientoCarteraEstudiante::query()
             ->with([
                 'conceptoCobro',
@@ -99,7 +106,16 @@ class CarteraEstudianteService
                 $periodoLectivoId
             )
             ->where('tipo_movimiento', 'causacion')
-            ->where('estado', 'activo')
+            ->when($fechaCorte !== null, function ($query) use ($fechaConsulta) {
+                $query->whereRaw('COALESCE(causado_en, fecha_movimiento, created_at) <= ?', [$fechaConsulta])
+                    ->where(function ($query) use ($fechaConsulta) {
+                        $query->where('estado', 'activo')
+                            ->orWhere(function ($query) use ($fechaConsulta) {
+                                $query->where('estado', 'reversado')
+                                    ->where('reversado_en', '>', $fechaConsulta);
+                            });
+                    });
+            }, fn ($query) => $query->where('estado', 'activo'))
             ->orderBy('fecha_vencimiento')
             ->orderBy('mes_numero')
             ->orderBy('id')
@@ -125,10 +141,10 @@ class CarteraEstudianteService
         return $movimientos
             ->map(function (
                 MovimientoCarteraEstudiante $movimiento
-            ) use ($calculador) {
+            ) use ($calculador, $fechaConsulta) {
                 $calculo = $calculador->calcular(
                     movimiento: $movimiento,
-                    fechaCorte: now(),
+                    fechaCorte: $fechaConsulta,
                 );
 
                 $valorOriginal = (float) (
@@ -331,12 +347,14 @@ class CarteraEstudianteService
     public function obtenerResumen(
         int $studentId,
         int $sedeId,
-        int $periodoLectivoId
+        int $periodoLectivoId,
+        CarbonInterface|string|null $fechaCorte = null
     ): array {
         $obligaciones = $this->obtenerObligaciones(
             studentId: $studentId,
             sedeId: $sedeId,
             periodoLectivoId: $periodoLectivoId,
+            fechaCorte: $fechaCorte,
         );
 
         /*

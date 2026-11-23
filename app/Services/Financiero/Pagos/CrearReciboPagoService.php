@@ -184,6 +184,8 @@ class CrearReciboPagoService
             2
         );
 
+                $calculoReal = null;
+
         $aplicacion = $this->aplicarPagoCarteraService->aplicar(
             recibo: $recibo,
             movimientoId: $movimientoId,
@@ -192,7 +194,22 @@ class CrearReciboPagoService
             periodoLectivoId: (int) $operacion->periodo_lectivo_id,
             valorSolicitado: $valorSolicitadoAplicar,
             fechaCorte: $fechaPago,
+            calculoReal: $calculoReal,
         );
+
+        // Utilizar los valores financieros reales al confirmar el pago.
+        $valorOriginal = round(
+            (float) $calculoReal['valor_original'],
+            2
+        );
+
+        $valorVigente = round(
+            (float) $calculoReal['valor_vigente'],
+            2
+        );
+
+        $tipoLimiteExtemporaneoId =
+            $calculoReal['tipo_limite_extemporaneo_id'] ?? null;
 
         /*
         |--------------------------------------------------------------------------

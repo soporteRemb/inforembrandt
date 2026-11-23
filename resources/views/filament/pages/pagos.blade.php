@@ -1,6 +1,6 @@
 <x-filament-panels::page>
 
-    
+
     <style>
 
         /* =========================================================
@@ -485,11 +485,36 @@
             color: #15803d !important;
         }
 
+        /* Botón exportación bancaria */
+        .pagos-header-actions .pagos-btn-exportacion {
+            background-color: #eff6ff;
+            border: 1px solid #bfdbfe;
+            color: #1d4ed8;
+        }
+
+        .pagos-header-actions .pagos-btn-exportacion:hover {
+            background-color: #dbeafe;
+            border-color: #93c5fd;
+        }
+
+
+        /* Selector de meses: una sola flecha nativa */
+        .pagos-modal-card select.pagos-exportacion-mes {
+            appearance: auto !important;
+            -webkit-appearance: menulist !important;
+            -moz-appearance: auto !important;
+
+            background-image: none !important;
+            background-repeat: no-repeat !important;
+            background-color: #ffffff;
+
+            padding-right: 12px;
+        }
         /* =========================================================
         ZONA OPERATIVA PRINCIPAL
         ========================================================= */
 
-       
+
 
         .pagos-panel {
             min-width: 0;
@@ -766,7 +791,7 @@
             background: #a91818;
         }
 
-        
+
 
 
        /* =========================================================
@@ -985,7 +1010,7 @@
             font-weight: 800;
         }
 
-        
+
 
         .pagos-received-date {
             display: block;
@@ -2236,7 +2261,7 @@
             border: 1px solid #fecaca;
         }
 
-        
+
 
         .pagos-history-reference {
             display: block;
@@ -2577,7 +2602,7 @@
         PIE DEL SLIDEOVER
         ========================================================= */
 
-        
+
 
         .pagos-slideover-footer-button {
             display: inline-flex;
@@ -3626,6 +3651,17 @@
             <div class="pagos-header-actions">
                 <button
                     type="button"
+                    class="pagos-header-action pagos-btn-exportacion"
+                    wire:click="abrirModalExportacionBancaria"
+                    title="Exportar archivo plano bancario"
+                >
+                    <x-heroicon-o-arrow-down-tray />
+
+                    <span>Exportar a bancos</span>
+                </button>
+
+                <button
+                    type="button"
                     class="pagos-header-action"
                     wire:click="generarExtracto"
                     wire:loading.attr="disabled"
@@ -4106,7 +4142,7 @@
                                     <div class="pagos-received-by-line">
                                         <span>Recibido por:</span>
                                         <strong>{{ auth()->user()?->name ?? 'Usuario' }}</strong>
-                                        
+
                                     </div>
 
                                     <span class="pagos-received-date">
@@ -4505,7 +4541,7 @@
                             <tr>
                                 <th>Concepto</th>
                                 <th>Mes</th>
-                                <th>Vencimiento</th>
+                                <th>Tarifa aplicada</th>
                                 <th>Valor a pagar a la fecha</th>
                             </tr>
                         </thead>
@@ -4522,7 +4558,7 @@
                                     </td>
 
                                     <td>
-                                        {{ $obligacion['fecha_vencimiento_formateada'] }}
+                                        {{ ($obligacion['tipo_limite_texto'] ?? null) ?: 'Ordinaria' }}
                                     </td>
 
                                     <td class="pagos-table-number">
@@ -4586,7 +4622,7 @@
 
                 </div>
 
-                
+
 
             </section>
 
@@ -4737,7 +4773,7 @@
                                             </button>
                                         </td>
                                     </tr>
-                                        
+
                                 @endif
 
                                 <tr
@@ -4813,9 +4849,9 @@
 
                                     <td>
                                         <div class="pagos-table-actions">
-                                            
 
-                                            
+
+
 
                                             @if($fila['estado'] === 'confirmado')
                                                 <button
@@ -4857,7 +4893,7 @@
 
                 </div>
 
-                
+
 
                 <div class="pagos-history-summary-row">
                     <span>Pagos</span>
@@ -4898,7 +4934,7 @@
                     </strong>
                 </div>
 
-            
+
 
             </section>
 
@@ -5106,7 +5142,7 @@
 
         </section>
 
-       
+
 
 
         {{-- =========================================================
@@ -5285,7 +5321,7 @@
                                 </section>
 
 
-                                
+
 
 
 
@@ -5913,7 +5949,7 @@
 
 
 
-        
+
 
         @if($mostrarModalAcuerdoPago)
             <div
@@ -6522,7 +6558,192 @@
                 </div>
             </div>
         @endif
-        
+
+
+
+
+
+
+
+        @if($mostrarModalExportacionBancaria)
+            <div
+                class="pagos-modal-backdrop"
+                wire:click.self="cerrarModalExportacionBancaria"
+            >
+                <div class="pagos-modal-card">
+                    <div class="pagos-modal-header">
+                        <div>
+                            <span>Archivo bancario TXT</span>
+                            <h3>Exportar archivo plano</h3>
+                        </div>
+
+                        <button
+                            type="button"
+                            class="pagos-slideover-close"
+                            wire:click="cerrarModalExportacionBancaria"
+                            title="Cerrar"
+                        >
+                            <x-heroicon-o-x-mark />
+                        </button>
+                    </div>
+
+                    <form wire:submit="validarExportacionBancaria">
+                        <div class="pagos-modal-body">
+
+                            <div class="pagos-field">
+                                <label>Mes <span class="pagos-required">*</span></label>
+
+                                <select
+                                    class="pagos-select pagos-exportacion-mes"
+                                    wire:model="exportacionMes"
+                                >
+                                    @foreach([
+                                        'ENERO', 'FEBRERO', 'MARZO',
+                                        'ABRIL', 'MAYO', 'JUNIO',
+                                        'JULIO', 'AGOSTO', 'SEPTIEMBRE',
+                                        'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'
+                                    ] as $mes)
+                                        <option value="{{ $mes }}">
+                                            {{ $mes }}
+                                        </option>
+                                    @endforeach
+                                </select>
+
+                                @error('exportacionMes')
+                                    <small class="pagos-field-error">{{ $message }}</small>
+                                @enderror
+                            </div>
+
+                            <div class="pagos-field" style="margin-top: 12px;">
+                                <label>Año <span class="pagos-required">*</span></label>
+
+                                <input
+                                    type="number"
+                                    class="pagos-input"
+                                    wire:model="exportacionAnio"
+                                    min="2000"
+                                    max="2100"
+                                >
+
+                                @error('exportacionAnio')
+                                    <small class="pagos-field-error">{{ $message }}</small>
+                                @enderror
+                            </div>
+
+                            <div class="pagos-field" style="margin-top: 12px;">
+                                <label>
+                                    Fecha de vencimiento
+                                    <span class="pagos-required">*</span>
+                                </label>
+
+                                <input
+                                    type="date"
+                                    class="pagos-input"
+                                    wire:model="exportacionFechaVencimiento"
+                                >
+
+                                @error('exportacionFechaVencimiento')
+                                    <small class="pagos-field-error">{{ $message }}</small>
+                                @enderror
+                            </div>
+
+                        </div>
+
+
+                        @if($exportacionRequiereConfirmacion)
+                            <div style="
+                                margin: 12px 0;
+                                padding: 14px;
+                                background: #fffbeb;
+                                border: 1px solid #fcd34d;
+                                border-radius: 8px;
+                            ">
+                                <div style="font-size: 13px; font-weight: 800; color: #92400e;">
+                                    Estudiantes con información incompleta
+                                </div>
+
+                                <p style="font-size: 12px; color: #92400e; margin-top: 6px;">
+                                    Se encontraron {{ count($exportacionAdvertencias) }}
+                                    estudiantes que no pueden incluirse en el archivo bancario.
+                                </p>
+
+                                <p style="font-size: 12px; color: #166534; margin-top: 6px;">
+                                    Estudiantes válidos para exportar:
+                                    <strong>{{ $exportacionTotalValidos }}</strong>
+                                </p>
+
+                                <div style="
+                                    margin-top: 12px;
+                                    max-height: 220px;
+                                    overflow-y: auto;
+                                    background: #ffffff;
+                                    border: 1px solid #fde68a;
+                                    border-radius: 6px;
+                                ">
+                                    @foreach($exportacionAdvertencias as $estudiante)
+                                        <div style="
+                                            padding: 10px;
+                                            border-bottom: 1px solid #fef3c7;
+                                            font-size: 12px;
+                                        ">
+                                            <strong>{{ $estudiante['nombre'] }}</strong>
+
+                                            <div style="color: #64748b; margin-top: 3px;">
+                                                Código: {{ $estudiante['codigo'] ?: 'Sin código' }}
+                                            </div>
+
+                                            <div style="color: #b45309; margin-top: 4px;">
+                                                {{ implode(', ', $estudiante['motivos']) }}
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+
+                                <p style="font-size: 12px; color: #92400e; margin-top: 10px;">
+                                    Estos estudiantes serán omitidos únicamente de esta exportación.
+                                    Sus registros permanecerán sin modificaciones.
+                                </p>
+                            </div>
+                        @endif
+
+
+
+                        <div class="pagos-modal-footer">
+                            <button
+                                type="button"
+                                class="pagos-slideover-footer-button pagos-slideover-footer-button-secondary"
+                                wire:click="cerrarModalExportacionBancaria"
+                            >
+                                Cancelar
+                            </button>
+
+                            @if($exportacionRequiereConfirmacion)
+                                <button
+                                    type="button"
+                                    class="pagos-slideover-footer-button pagos-slideover-footer-button-primary"
+                                    wire:click="generarExportacionBancaria(true)"
+                                    wire:loading.attr="disabled"
+                                    wire:target="generarExportacionBancaria"
+                                >
+                                    <x-heroicon-o-document-arrow-down />
+                                    <span>Omitir y generar TXT</span>
+                                </button>
+                            @else
+                                <button
+                                    type="submit"
+                                    class="pagos-slideover-footer-button pagos-slideover-footer-button-primary"
+                                    wire:loading.attr="disabled"
+                                    wire:target="validarExportacionBancaria"
+                                >
+                                    <x-heroicon-o-document-arrow-down />
+                                    <span>Validar datos</span>
+                                </button>
+                            @endif
+                        </div>
+                    </form>
+                </div>
+            </div>
+        @endif
 
 
     </div>

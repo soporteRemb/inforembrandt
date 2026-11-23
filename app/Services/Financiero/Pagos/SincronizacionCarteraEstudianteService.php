@@ -67,7 +67,7 @@ class SincronizacionCarteraEstudianteService
             ->whereNull('mes_numero')
             ->get();
 
-        $descripcionBuscada = Str::upper(Str::ascii($descripcionBuscada));
+        $descripcionBuscada = preg_replace('/\s+/', ' ', trim(Str::upper(Str::ascii($descripcionBuscada))));
 
         $movimiento = $movimientos->first(function ($movimiento) use ($descripcionBuscada) {
             $descripcion = Str::upper(
@@ -78,6 +78,10 @@ class SincronizacionCarteraEstudianteService
                 )
             );
 
+            $descripcion = preg_replace('/\s+/', ' ', trim($descripcion));
+            if (in_array($descripcionBuscada, ['PLATAFORMA DE COMUNICACION', 'POLIZA DE SEGURO ESTUDIANTIL'], true)) {
+                return $descripcion === $descripcionBuscada;
+            }
             return str_contains($descripcion, $descripcionBuscada);
         });
 
@@ -92,27 +96,10 @@ class SincronizacionCarteraEstudianteService
             return false;
         }
 
-        $valorAplicado = (float) $movimiento->aplicacionesPago()
+        if ($nuevoValor < 0 || $movimiento->aplicacionesPago()
             ->whereHas('reciboPago', function ($query) {
                 $query->where('estado', ReciboPago::ESTADO_CONFIRMADO);
-            })
-            ->sum('valor_aplicado');
-
-        $valorActual = (float) $movimiento->valor;
-
-        /*
-         * Si fue pagada completamente con el valor que tenía
-         * en ese momento, la obligación queda históricamente cerrada.
-         */
-        if ($valorAplicado >= $valorActual && $valorActual > 0) {
-            return false;
-        }
-
-        /*
-         * Una obligación parcialmente pagada no puede reducirse
-         * automáticamente por debajo del valor ya aplicado.
-         */
-        if ($nuevoValor < $valorAplicado) {
+            })->exists()) {
             return false;
         }
 

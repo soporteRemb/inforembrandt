@@ -5,6 +5,7 @@ namespace App\Services\Financiero\Pagos;
 use App\Models\AsignacionConcepto;
 use App\Models\MovimientoCarteraEstudiante;
 use App\Models\ReciboPago;
+use App\Models\PeriodoLectivo;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 
@@ -51,8 +52,14 @@ class CalcularValorVigenteObligacionService
 
                 if (
                     ! $recibo
-                    || $recibo->estado
-                        !== ReciboPago::ESTADO_CONFIRMADO
+                    || (
+                        $recibo->estado !== ReciboPago::ESTADO_CONFIRMADO
+                        && ! (
+                            $recibo->estado === ReciboPago::ESTADO_ANULADO
+                            && $recibo->anulado_en
+                            && Carbon::parse($recibo->anulado_en)->gt($fechaConsulta)
+                        )
+                    )
                 ) {
                     return false;
                 }
@@ -96,7 +103,9 @@ class CalcularValorVigenteObligacionService
                 'periodo_lectivo_id',
                 $movimiento->periodo_lectivo_id
             )
-            ->where('grado', $movimiento->grado)
+            ->whereIn('grado', [$movimiento->grado, 'todos'])
+            ->orderByRaw('CASE WHEN grado = ? THEN 0 ELSE 1 END', [$movimiento->grado])
+            ->orderBy('id')
             ->where(
                 'concepto_cobro_id',
                 $movimiento->concepto_cobro_id
@@ -105,15 +114,31 @@ class CalcularValorVigenteObligacionService
             ->first();
 
 
-        $tarifaOrdinaria = round(
-            (float) (
-                $asignacion?->tarifa_ordinaria
-                ?? $movimiento->valor_base
-                ?? $valorOriginal
-            ),
-            2
-        );
+        // Mes correspondiente a la obligación causada.
+        $mesObligacion = (int) ($movimiento->mes_numero ?? 0);
 
+        // Año académico del periodo lectivo de la obligación.
+        $anioObligacion = PeriodoLectivo::query()
+            ->whereKey($movimiento->periodo_lectivo_id)
+            ->value('nombre');
+
+        // Correspondencia entre número y nombre del mes.
+        $meses = [
+            1 => 'ENERO',
+            2 => 'FEBRERO',
+            3 => 'MARZO',
+            4 => 'ABRIL',
+            5 => 'MAYO',
+            6 => 'JUNIO',
+            7 => 'JULIO',
+            8 => 'AGOSTO',
+            9 => 'SEPTIEMBRE',
+            10 => 'OCTUBRE',
+            11 => 'NOVIEMBRE',
+            12 => 'DICIEMBRE',
+        ];
+
+        $nombreMesObligacion = $meses[$mesObligacion] ?? null;
         /*
         |--------------------------------------------------------------------------
         | Aplicar tarifas configuradas por fecha
@@ -130,14 +155,21 @@ class CalcularValorVigenteObligacionService
         | Ejemplo: vencimiento 28/02 → nuevo valor desde el 01/03.
         */
         if ($asignacion) {
-            $vencimientos = $asignacion
-                ->vencimientos
-                ->filter(function ($vencimiento) use ($fechaConsulta) {
+            $vencimientos = $asignacion->vencimientos
+                ->filter(function ($vencimiento) use ($fechaConsulta, $nombreMesObligacion, $anioObligacion, $meses) {
+                    $mes = mb_strtoupper(trim((string) $vencimiento->mes));
+
+                    if (! in_array($mes, $meses, true)
+                        || $vencimiento->anio === null
+                        || (string) $vencimiento->anio !== (string) $anioObligacion
+                        || ($nombreMesObligacion !== null && $mes !== $nombreMesObligacion)) {
+                        return false;
+                    }
+
                     return $vencimiento->fecha_vencimiento
-                        && (float) $vencimiento->valor > 0
-                        && $fechaConsulta->isAfter(
-                            $vencimiento->fecha_vencimiento->endOfDay()
-                        );
+                        && $vencimiento->valor !== null
+                        && (float) $vencimiento->valor >= 0
+                        && $fechaConsulta->isAfter($vencimiento->fecha_vencimiento->copy()->endOfDay());
                 })
                 ->sortBy([
                     ['fecha_vencimiento', 'asc'],
@@ -146,85 +178,30 @@ class CalcularValorVigenteObligacionService
                 ->values();
 
             foreach ($vencimientos as $vencimiento) {
-                /*
-                 * Revisamos cuánto se había pagado, con recibos que todavía
-                 * siguen confirmados, hasta la fecha límite inclusive.
-                 */
+                $fechaLimite = $vencimiento->fecha_vencimiento->copy()->endOfDay();
                 $pagadoHastaElLimite = round(
                     (float) $aplicacionesConfirmadas
-                        ->filter(function ($aplicacion) use ($vencimiento) {
-                            $fechaPago = $aplicacion
-                                ->reciboPago
-                                ?->fecha_pago;
+                        ->filter(function ($aplicacion) use ($fechaLimite) {
+                            $fechaPago = $aplicacion->reciboPago?->fecha_pago
+                                ?? $aplicacion->created_at;
 
-                            return $fechaPago
-                                && $fechaPago->lte(
-                                    $vencimiento
-                                        ->fecha_vencimiento
-                                        ->endOfDay()
-                                );
+                            return $fechaPago && Carbon::parse($fechaPago)->lte($fechaLimite);
                         })
-                        ->sum(
-                            fn ($aplicacion) =>
-                                (float) $aplicacion->valor_aplicado
-                        ),
+                        ->sum(fn ($aplicacion) => (float) $aplicacion->valor_aplicado),
                     2
                 );
 
-                /*
-                 * Si antes o durante la fecha límite la obligación ya estaba
-                 * totalmente cubierta con pagos aún confirmados, no se aplica
-                 * este aumento ni los siguientes.
-                 */
-                if ($pagadoHastaElLimite >= $valorVigente) {
+                // El primer abono confirmado congela la tarifa que estaba vigente
+                // cuando se realizó. Los límites posteriores no la incrementan.
+                // Los pagos anulados no cuentan (ya fueron filtrados arriba).
+                if ($pagadoHastaElLimite > 0) {
                     break;
                 }
 
-                $valorLimite = round(
-                    (float) $vencimiento->valor,
-                    2
-                );
-
-                /*
-                * El valor registrado en el límite representa cuánto
-                * valdría la tarifa ordinaria en esa fecha.
-                *
-                * Calculamos solamente el aumento configurado:
-                *
-                * tarifa límite - tarifa ordinaria.
-                *
-                * Después sumamos ese aumento al valor real causado,
-                * que puede ser ordinario o personalizado.
-                */
-                $aumentoExtemporaneo = max(
-                    0,
-                    round(
-                        $valorLimite - $tarifaOrdinaria,
-                        2
-                    )
-                );
-
-                $valorLimite = round(
-                    (float) $vencimiento->valor,
-                    2
-                );
-
-                $aumentoExtemporaneo = max(
-                    0,
-                    round(
-                        $valorLimite - $tarifaOrdinaria,
-                        2
-                    )
-                );
-
-                $valorVigente = round(
-                    $valorOriginal + $aumentoExtemporaneo,
-                    2
-                );
-
+                // El valor configurado reemplaza la tarifa anterior.
+                // El valor original de la causación no se modifica.
+                $valorVigente = round((float) $vencimiento->valor, 2);
                 $vencimientoAplicado = $vencimiento;
-
-                
             }
         }
 

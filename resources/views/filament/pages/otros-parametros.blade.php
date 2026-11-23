@@ -534,4 +534,62 @@
         </div>
     </div>
 
+
+
+
+    @if(auth()->user()?->hasAnyRole(['superadmin', 'admin', 'sistemas']))
+        <div class="op-card">
+            <div class="op-card-header">
+                <h2>Consecutivo bancario — ID_UNICO_PAGO</h2>
+                <p>
+                    Configure el número desde el cual comenzará
+                    la próxima exportación bancaria TXT.
+                </p>
+            </div>
+
+            <div class="op-card-body">
+                <label
+                    for="proximoConsecutivoBancario"
+                    style="display:block; margin-bottom:8px; font-size:13px; font-weight:600; color:#374151;"
+                >
+                    Próximo consecutivo
+                </label>
+
+                <input
+                    id="proximoConsecutivoBancario"
+                    type="number"
+                    min="1"
+                    max="9999999999999"
+                    step="1"
+                    wire:model="proximoConsecutivoBancario"
+                    class="op-input-desc"
+                    style="max-width:260px;"
+                >
+
+                @error('proximoConsecutivoBancario')
+                    <div style="margin-top:8px; color:#dc2626; font-size:13px;">
+                        {{ $message }}
+                    </div>
+                @enderror
+
+                <p style="margin-top:10px; color:#64748b; font-size:13px;">
+                    Puede aumentar el consecutivo, pero no disminuirlo.
+                    Los números que se omitan no se utilizarán.
+                </p>
+            </div>
+
+            <div class="op-card-footer">
+                <button
+                    type="button"
+                    wire:click="guardarConsecutivoBancario"
+                    wire:loading.attr="disabled"
+                    wire:target="guardarConsecutivoBancario"
+                    class="op-btn-save"
+                >
+                    Guardar consecutivo
+                </button>
+            </div>
+        </div>
+    @endif
+
 </x-filament-panels::page>

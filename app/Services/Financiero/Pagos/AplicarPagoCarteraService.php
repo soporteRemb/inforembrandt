@@ -37,6 +37,7 @@ class AplicarPagoCarteraService
         int $periodoLectivoId,
         float $valorSolicitado,
         CarbonInterface $fechaCorte,
+        ?array &$calculoReal = null,
     ): AplicacionPago {
 
 
@@ -85,6 +86,9 @@ class AplicarPagoCarteraService
             movimiento: $movimiento,
             fechaCorte: $fechaCorte,
         );
+
+        // Compartir el cálculo realizado bajo bloqueo con el recibo.
+        $calculoReal = $calculo;
 
         $saldoAnterior = round(
             (float) (

@@ -4,10 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Student;
 use App\Models\FichaCostoEstudiante;
-use App\Models\AsignacionConcepto;
 use App\Models\PensionEstudiante;
 use App\Models\OtroCostoEstudiante;
-use App\Models\CostoMoraEstudiante;
 use App\Models\MovimientoCarteraEstudiante;
 use App\Models\ReciboPago;
 use App\Models\AsignacionCostosEstudiante;
@@ -16,9 +14,11 @@ use App\Models\AsignacionCostosEstudiante;
 use App\Services\Financiero\ResumenCuentaEstudianteService;
 use App\Services\Financiero\Pagos\SincronizacionCarteraEstudianteService;
 use App\Services\Financiero\Pagos\HistorialPagosService;
+use App\Services\Financiero\Pagos\CalcularValorVigenteObligacionService;
 
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CostosEstudianteController extends Controller
 {
@@ -63,6 +63,39 @@ class CostosEstudianteController extends Controller
             ->where('student_id', $student->id)
             ->where('periodo_lectivo_id', $student->periodo_lectivo_id)
             ->first();
+
+        $otrosCostosAsignados = OtroCostoEstudiante::query()
+            ->with('conceptoCobro')
+            ->where('ficha_costo_estudiante_id', $ficha->id)
+            ->get();
+
+        $conceptoPlataforma = $otrosCostosAsignados->first(
+            function ($otroCosto) {
+                $descripcion = Str::upper(
+                    Str::ascii(
+                        trim($otroCosto->conceptoCobro?->descripcion ?? '')
+                    )
+                );
+
+                $descripcion = preg_replace('/\s+/', ' ', $descripcion);
+
+                return $descripcion === 'PLATAFORMA DE COMUNICACION';
+            }
+        );
+
+        $conceptoPoliza = $otrosCostosAsignados->first(
+            function ($otroCosto) {
+                $descripcion = Str::upper(
+                    Str::ascii(
+                        trim($otroCosto->conceptoCobro?->descripcion ?? '')
+                    )
+                );
+
+                $descripcion = preg_replace('/\s+/', ' ', $descripcion);
+
+                return $descripcion === 'POLIZA DE SEGURO ESTUDIANTIL';
+            }
+        );
 
         /*
         |--------------------------------------------------------------------------
@@ -111,6 +144,10 @@ class CostosEstudianteController extends Controller
                                 (float) $aplicacion->valor_aplicado
                         );
 
+                $calculo = app(CalcularValorVigenteObligacionService::class)->calcular($movimiento);
+                $movimiento->valor_vigente_ficha = $calculo['valor_vigente'];
+                $movimiento->tarifa_extemporanea_ficha = $calculo['tiene_tarifa_extemporanea'];
+
                 return $movimiento;
             });
 
@@ -119,6 +156,12 @@ class CostosEstudianteController extends Controller
         | Clasificar los movimientos para las tarjetas
         |--------------------------------------------------------------------------
         */
+
+        $movimientoSaldoAnterior = $movimientos->first(
+            fn ($movimiento) =>
+                $this->claseConcepto($movimiento) === 'SALDO ANTERIOR'
+                && $movimiento->mes_numero === null
+        );
         $movimientoMatricula = $movimientos->first(
             function (MovimientoCarteraEstudiante $movimiento) {
                 $descripcion = Str::upper(
@@ -137,16 +180,35 @@ class CostosEstudianteController extends Controller
             function (MovimientoCarteraEstudiante $movimiento) {
                 $descripcion = Str::upper(
                     Str::ascii(
-                        $movimiento->conceptoCobro?->descripcion
-                        ?? $movimiento->descripcion
-                        ?? ''
+                        trim(
+                            $movimiento->conceptoCobro?->descripcion
+                            ?? $movimiento->descripcion
+                            ?? ''
+                        )
                     )
                 );
 
-                return str_contains(
-                    $descripcion,
-                    'COSTOS ACADEMICOS'
+                $descripcion = preg_replace('/\s+/', ' ', $descripcion);
+
+                return $descripcion === 'PLATAFORMA DE COMUNICACION';
+            }
+        );
+
+        $movimientoPoliza = $movimientos->first(
+            function (MovimientoCarteraEstudiante $movimiento) {
+                $descripcion = Str::upper(
+                    Str::ascii(
+                        trim(
+                            $movimiento->conceptoCobro?->descripcion
+                            ?? $movimiento->descripcion
+                            ?? ''
+                        )
+                    )
                 );
+
+                $descripcion = preg_replace('/\s+/', ' ', $descripcion);
+
+                return $descripcion === 'POLIZA DE SEGURO ESTUDIANTIL';
             }
         );
 
@@ -180,21 +242,48 @@ class CostosEstudianteController extends Controller
                         )
                     );
 
+                    $descripcion = preg_replace('/\s+/', ' ', trim($descripcion));
+
                     return ! str_contains($descripcion, 'MATRICULA')
                         && ! str_contains($descripcion, 'PENSION')
-                        && ! str_contains(
-                            $descripcion,
-                            'COSTOS ACADEMICOS'
-                        );
+                        && $descripcion !== 'PLATAFORMA DE COMUNICACION'
+                        && $descripcion !== 'POLIZA DE SEGURO ESTUDIANTIL'
+                        && $descripcion !== 'SALDO ANTERIOR';
                 }
             )
             ->values();
         $totalOtrosMovimientos = $otrosMovimientos->sum(
             fn (MovimientoCarteraEstudiante $movimiento) =>
-                (float) $movimiento->valor
+                (float) $movimiento->valor_vigente_ficha
         );
 
-        
+        $otrosCostosPendientes = $otrosCostosAsignados
+            ->filter(function ($otroCosto) use ($movimientos) {
+                $descripcion = Str::upper(
+                    Str::ascii(
+                        trim(
+                            $otroCosto->conceptoCobro?->descripcion
+                            ?? $otroCosto->nombre_concepto
+                            ?? ''
+                        )
+                    )
+                );
+
+                $descripcion = preg_replace('/\s+/', ' ', $descripcion);
+
+                if ($descripcion !== 'GUIAS PEDAGOGICAS') {
+                    return false;
+                }
+
+                return ! $movimientos->contains(
+                    fn ($movimiento) =>
+                        (int) $movimiento->concepto_cobro_id
+                        === (int) $otroCosto->concepto_cobro_id
+                );
+            })
+            ->values();
+
+
 
         /*
         |--------------------------------------------------------------------------
@@ -225,26 +314,50 @@ class CostosEstudianteController extends Controller
         |--------------------------------------------------------------------------
         */
         $valorMatricula =
-            (float) ($movimientoMatricula?->valor ?? 0);
+            (float) ($movimientoMatricula?->valor_vigente_ficha ?? 0);
 
         $valorCostosAcademicos =
-            (float) ($movimientoCostosAcademicos?->valor ?? 0);
+            (float) ($movimientoCostosAcademicos?->valor_vigente_ficha ?? 0);
+
+        $valorPoliza =
+            (float) ($movimientoPoliza?->valor_vigente_ficha ?? 0);
+
+        $valorPlataformaVisible = (float) (
+            $movimientoCostosAcademicos?->valor_vigente_ficha
+            ?? $conceptoPlataforma?->valor_personalizado
+            ?? 0
+        );
+
+        $valorPolizaVisible = (float) (
+            $movimientoPoliza?->valor_vigente_ficha
+            ?? $conceptoPoliza?->valor_personalizado
+            ?? 0
+        );
 
         $totalPensiones = $movimientosPension->sum(
-            fn ($movimiento) => (float) $movimiento->valor
+            fn ($movimiento) => (float) $movimiento->valor_vigente_ficha
         );
 
         $totalOtrosCostos = $otrosMovimientos->sum(
-            fn ($movimiento) => (float) $movimiento->valor
+            fn ($movimiento) => (float) $movimiento->valor_vigente_ficha
         );
 
+        $totalOtrosCostosPendientes = $otrosCostosPendientes->sum(
+            fn ($otroCosto) => (float) $otroCosto->valor_personalizado
+        );
+
+        $totalOtrosCostosAsignadosVisible =
+            $totalOtrosCostos + $totalOtrosCostosPendientes;
+
         $totalCausado =
-            $valorMatricula
+            (float) ($movimientoSaldoAnterior?->valor_vigente_ficha ?? 0)
+            + $valorMatricula
             + $valorCostosAcademicos
+            + $valorPoliza
             + $totalPensiones
             + $totalOtrosCostos;
 
-    
+
 
         /*
         |--------------------------------------------------------------------------
@@ -271,29 +384,19 @@ class CostosEstudianteController extends Controller
             fn (array $pago) => (float) ($pago['valor_pagado'] ?? 0)
         );
 
-        $tieneCostosAsignados = $asignacionCostos !== null;
+        $totalPensionesVisible = $totalPensiones;
+        $totalOtrosCostosVisible = $totalOtrosCostos;
 
-        $totalPensionesVisible = $tieneCostosAsignados
-            ? $totalPensiones
-            : 0;
-
-        $totalOtrosCostosVisible = $tieneCostosAsignados
-            ? $totalOtrosCostos
-            : 0;
-
-        $totalDeuda = max(
-            (float) ($asignacionCostos?->saldo_anterior ?? 0)
-            + (float) ($asignacionCostos?->matricula ?? 0)
-            + (float) ($asignacionCostos?->costos_academicos ?? 0)
-            + $totalPensionesVisible
-            + $totalOtrosCostosVisible
-            - $totalAbonos,
-            0
+        $totalDeuda = $movimientos->sum(
+            fn (MovimientoCarteraEstudiante $movimiento) =>
+                (float) app(CalcularValorVigenteObligacionService::class)
+                    ->calcular($movimiento)['saldo_pendiente']
         );
 
         return view('costos-estudiante.index', [
             'student' => $student,
             'ficha' => $ficha,
+            'movimientoSaldoAnterior' => $movimientoSaldoAnterior,
 
             'movimientoMatricula' =>
                 $movimientoMatricula,
@@ -316,6 +419,30 @@ class CostosEstudianteController extends Controller
             'valorCostosAcademicos' =>
                 $valorCostosAcademicos,
 
+            'movimientoPoliza' =>
+                $movimientoPoliza,
+
+            'conceptoPlataforma' =>
+                $conceptoPlataforma,
+
+            'conceptoPoliza' =>
+                $conceptoPoliza,
+
+            'valorPlataformaVisible' =>
+                $valorPlataformaVisible,
+
+            'valorPolizaVisible' =>
+                $valorPolizaVisible,
+
+            'otrosCostosPendientes' =>
+                $otrosCostosPendientes,
+
+            'totalOtrosCostosPendientes' =>
+                $totalOtrosCostosPendientes,
+
+            'totalOtrosCostosAsignadosVisible' =>
+                $totalOtrosCostosAsignadosVisible,
+
             'totalPensiones' =>
                 $totalPensiones,
 
@@ -327,13 +454,13 @@ class CostosEstudianteController extends Controller
 
             'totalDeuda' =>
                 $totalDeuda,
-            
+
             'totalAbonos' =>
                 $totalAbonos,
 
             'pagosRealizados' =>
                 $pagosRealizados,
-            
+
             'asignacionCostos' =>
                 $asignacionCostos,
 
@@ -352,6 +479,7 @@ class CostosEstudianteController extends Controller
             'saldo_anterior' => ['nullable', 'string'],
             'matricula' => ['nullable', 'string'],
             'costos_academicos' => ['nullable', 'string'],
+            'poliza_seguro_estudiantil' => ['nullable', 'string'],
             'deudas' => ['nullable', 'string'],
             'otras_deudas' => ['nullable', 'string'],
             'abonos' => ['nullable', 'string'],
@@ -360,405 +488,244 @@ class CostosEstudianteController extends Controller
             'observaciones' => ['nullable', 'string'],
             'pensiones' => ['nullable', 'array'],
             'otros_costos' => ['nullable', 'array'],
+            'otros_movimientos' => ['nullable', 'array'],
+            'pensiones.*' => ['nullable', 'string'],
+            'otros_costos.*' => ['nullable', 'string'],
+            'otros_movimientos.*' => ['nullable', 'string'],
         ]);
 
-        $camposMoneda = [
-            'saldo_anterior',
-            'matricula',
-            'costos_academicos',
-            'deudas',
-            'otras_deudas',
-            'abonos',
-            'pension_inicial',
-        ];
-
-        foreach ($camposMoneda as $campo) {
-            $limpio = preg_replace('/\D/', '', $data[$campo] ?? '0');
-            $data[$campo] = number_format((float) $limpio, 2, '.', '');
-        }
-
-        $totalOtrosCostos = 0;
-
-        if ($request->filled('otros_costos')) {
-            foreach ($request->otros_costos as $valor) {
-                $valorLimpio = preg_replace('/\D/', '', $valor ?? '0');
-                $totalOtrosCostos += (float) $valorLimpio;
-            }
-        }
-
-        $totalDeuda =
-            (float) $data['saldo_anterior']
-            + (float) $data['matricula']
-            + (float) $data['costos_academicos']
-            + (float) $data['deudas']
-            + (float) $data['otras_deudas']
-            - (float) $data['abonos'];
-
-        $ficha = FichaCostoEstudiante::updateOrCreate(
-            [
-                'student_id' => $student->id,
-                'periodo_lectivo_id' => $student->periodo_lectivo_id,
-            ],
-            [
-                'sede_id' => $student->sede_id,
-                'tipo_pago' => $data['tipo_pago'] ?? 'PRIVADO',
-                'mes_causado' => 'MARZO',
-                'saldo_anterior' => $data['saldo_anterior'] ?? 0,
-                'matricula' => $data['matricula'] ?? 0,
-                'costos_academicos' => $data['costos_academicos'] ?? 0,
-                'deudas' => $data['deudas'] ?? 0,
-                'otras_deudas' => $data['otras_deudas'] ?? 0,
-                'abonos' => $data['abonos'] ?? 0,
-                'total_deuda' => max($totalDeuda, 0),
-                'pension_inicial' => $data['pension_inicial'] ?? 0,
-                'pagare_no' => $data['pagare_no'] ?? null,
-                'observaciones' => $data['observaciones'] ?? null,
-            ]
-        );
-
-        $sincronizador = app(SincronizacionCarteraEstudianteService::class);
-
-        $sincronizador->sincronizarConceptoPorDescripcion(
-            student: $student,
-            descripcionBuscada: 'MATRICULA',
-            nuevoValor: (float) $data['matricula'],
-        );
-
-        $sincronizador->sincronizarConceptoPorDescripcion(
-            student: $student,
-            descripcionBuscada: 'COSTOS ACADEMICOS',
-            nuevoValor: (float) $data['costos_academicos'],
-        );
-
-        if ($ficha && $request->filled('pensiones')) {
-            foreach ($request->pensiones as $mesNumero => $valor) {
-                $valorLimpio = preg_replace('/\D/', '', $valor ?? '0');
-                $valorDecimal = number_format((float) $valorLimpio, 2, '.', '');
-
-                $pension = PensionEstudiante::where('ficha_costo_estudiante_id', $ficha->id)
-                    ->where('mes_numero', $mesNumero)
-                    ->first();
-
-                if ($pension) {
-                    $pension->update([
-                        'valor_personalizado' => $valorDecimal,
-                        'modificado_manual' => (float) $valorDecimal != (float) $pension->valor_base,
-                    ]);
-                    $sincronizador->sincronizarPension(
-                        student: $student,
-                        mesNumero: (int) $mesNumero,
-                        nuevoValor: (float) $valorDecimal,
-                    );
-                }
-            }
-        }
-        $asignacionCostos = AsignacionCostosEstudiante::query()
-            ->where('student_id', $student->id)
-            ->where('periodo_lectivo_id', $student->periodo_lectivo_id)
-            ->first();
-
-        if ($asignacionCostos) {
-            $columnasPensiones = [
-                2 => 'pension_febrero',
-                3 => 'pension_marzo',
-                4 => 'pension_abril',
-                5 => 'pension_mayo',
-                6 => 'pension_junio',
-                7 => 'pension_julio',
-                8 => 'pension_agosto',
-                9 => 'pension_septiembre',
-                10 => 'pension_octubre',
-                11 => 'pension_noviembre',
+        return DB::transaction(function () use ($request, $student, $data) {
+            $camposMoneda = [
+                'saldo_anterior',
+                'matricula',
+                'costos_academicos',
+                'poliza_seguro_estudiantil',
+                'deudas',
+                'otras_deudas',
+                'abonos',
+                'pension_inicial',
             ];
 
-            $valoresAsignados = [
-                'saldo_anterior' => (float) $data['saldo_anterior'],
-                'matricula' => (float) $data['matricula'],
-                'costos_academicos' => (float) $data['costos_academicos'],
-            ];
-
-            foreach ($request->input('pensiones', []) as $mesNumero => $valor) {
-                $mesNumero = (int) $mesNumero;
-
-                if (! isset($columnasPensiones[$mesNumero])) {
-                    continue;
-                }
-
-                $valorLimpio = preg_replace('/\D/', '', $valor ?? '0');
-
-                $valoresAsignados[$columnasPensiones[$mesNumero]]
-                    = (float) $valorLimpio;
+            foreach ($camposMoneda as $campo) {
+                $limpio = preg_replace('/\D/', '', $data[$campo] ?? '0');
+                $data[$campo] = number_format((float) $limpio, 2, '.', '');
             }
 
-            $asignacionCostos->update($valoresAsignados);
-        }
-        if ($ficha && $request->filled('otros_costos')) {
-            foreach ($request->otros_costos as $otroCostoId => $valor) {
-                $valorLimpio = preg_replace('/\D/', '', $valor ?? '0');
-                $valorDecimal = number_format((float) $valorLimpio, 2, '.', '');
-
-                $otroCosto = OtroCostoEstudiante::where('id', $otroCostoId)
-                    ->where('ficha_costo_estudiante_id', $ficha->id)
-                    ->first();
-
-                if ($otroCosto) {
-                    $otroCosto->update([
-                        'valor_personalizado' => $valorDecimal,
-                        'modificado_manual' => (float) $valorDecimal != (float) $otroCosto->valor_base,
-                    ]);
-
-                    $sincronizador->sincronizarConcepto(
-                        student: $student,
-                        conceptoCobroId: (int) $otroCosto->concepto_cobro_id,
-                        nuevoValor: (float) $valorDecimal,
-                    );
-                }
-            }
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Actualizar otros costos causados
-        |--------------------------------------------------------------------------
-        */
-        $otrosMovimientos = $request->input('otros_movimientos', []);
-
-        foreach ($otrosMovimientos as $movimientoId => $valorIngresado) {
-            $movimiento = MovimientoCarteraEstudiante::query()
-                ->where('id', (int) $movimientoId)
-                ->where('student_id', $student->id)
-                ->where('periodo_lectivo_id', $student->periodo_lectivo_id)
-                ->where('tipo_movimiento', 'causacion')
-                ->where('tipo_concepto', 'no_obligatorio')
-                ->where('estado', 'activo')
-                ->first();
-
-            if (! $movimiento) {
-                continue;
-            }
-
-            /*
-            |--------------------------------------------------------------------------
-            | No modificar obligaciones con pagos confirmados
-            |--------------------------------------------------------------------------
-            */
-            $tienePagoConfirmado = MovimientoCarteraEstudiante::query()
-                ->where('movimiento_origen_id', $movimiento->id)
-                ->where('tipo_movimiento', 'pago')
-                ->where('estado', 'confirmado')
-                ->exists();
-
-            if ($tienePagoConfirmado) {
-                continue;
-            }
-
-            $valorNuevo = $this->convertirMonedaAFloat($valorIngresado);
-
-            $movimiento->update([
-                'valor_personalizado' => $valorNuevo,
-                'valor' => $valorNuevo,
-            ]);
-        }
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | Actualizar otros costos causados
-        |--------------------------------------------------------------------------
-        */
-        $otrosCostos = $request->input('otros_costos', []);
-
-        foreach ($otrosCostos as $movimientoId => $valorIngresado) {
-            $movimiento = MovimientoCarteraEstudiante::query()
-                ->where('id', (int) $movimientoId)
-                ->where('student_id', $student->id)
-                ->where(
-                    'periodo_lectivo_id',
-                    $student->periodo_lectivo_id
-                )
-                ->where('tipo_movimiento', 'causacion')
-                ->where('tipo_concepto', 'no_obligatorio')
-                ->where('estado', 'activo')
-                ->first();
-
-            if (! $movimiento) {
-                continue;
-            }
-
-            /*
-            |--------------------------------------------------------------------------
-            | Bloquear modificación cuando la obligación tenga pagos confirmados
-            |--------------------------------------------------------------------------
-            */
-            
-
-            $valorNuevo = $this->convertirMonedaAFloat(
-                $valorIngresado
+            $ficha = FichaCostoEstudiante::firstOrCreate(
+                [
+                    'student_id' => $student->id,
+                    'periodo_lectivo_id' => $student->periodo_lectivo_id,
+                ],
+                [
+                    'sede_id' => $student->sede_id,
+                    'tipo_pago' => 'PRIVADO',
+                    'mes_causado' => 'MARZO',
+                ]
             );
 
-            $movimiento->update([
-                'valor_personalizado' => $valorNuevo,
-                'valor' => $valorNuevo,
+            $asignacionCostos = AsignacionCostosEstudiante::query()
+                ->where('student_id', $student->id)
+                ->where('periodo_lectivo_id', $student->periodo_lectivo_id)
+                ->first();
+            $movimientos = $this->movimientosActivos($student);
+            $otros = OtroCostoEstudiante::with('conceptoCobro')
+                ->where('ficha_costo_estudiante_id', $ficha->id)->get();
+            $sincronizador = app(SincronizacionCarteraEstudianteService::class);
+            $movimientoSaldoAnterior = $movimientos->first(
+                fn ($m) =>
+                    $this->claseConcepto($m) === 'SALDO ANTERIOR'
+                    && $m->mes_numero === null
+            );
+
+            $valorSaldoAnterior = (float) (
+                $movimientoSaldoAnterior?->valor
+                ?? $ficha->saldo_anterior
+                ?? 0
+            );
+
+            if ($request->has('saldo_anterior') && ! $this->tieneTarifaExtemporanea($movimientoSaldoAnterior)) {
+                $valorSaldoAnterior = (float) $data['saldo_anterior'];
+
+                if ($movimientoSaldoAnterior) {
+                    $valorSaldoAnterior = $this->actualizarMovimiento(
+                        $student,
+                        $movimientoSaldoAnterior,
+                        $valorSaldoAnterior,
+                        $sincronizador
+                    );
+                }
+            }
+
+            $data['saldo_anterior'] = $valorSaldoAnterior;
+            $campos = [
+                'matricula' => 'MATRICULA',
+                'costos_academicos' => 'PLATAFORMA DE COMUNICACION',
+                'poliza_seguro_estudiantil' => 'POLIZA DE SEGURO ESTUDIANTIL',
+            ];
+            foreach ($campos as $campo => $nombre) {
+                $mov = $movimientos->first(fn ($m) => $this->claseConcepto($m) === $nombre);
+                $otro = $otros->first(fn ($o) => $this->claseConcepto($o) === $nombre);
+                $previo = (float) ($mov?->valor ?? $otro?->valor_personalizado
+                    ?? ($campo === 'matricula' ? $asignacionCostos?->matricula : 0) ?? 0);
+                $valor = $previo;
+                if ($request->has($campo) && ! $this->tieneTarifaExtemporanea($mov) && ($mov || $otro || ($campo === 'matricula' && $asignacionCostos))) {
+                    $valor = (float) $data[$campo];
+                    if ($mov) {
+                        $valor = $this->actualizarMovimiento($student, $mov, $valor, $sincronizador);
+                    }
+                    if ($otro) {
+                        $this->guardarPersonalizado($otro, $valor);
+                    }
+                }
+                $data[$campo] = $valor;
+            }
+            $valoresAsignados = [
+                'saldo_anterior' => $data['saldo_anterior'],
+                'matricula' => $data['matricula'],
+                'costos_academicos' => $data['costos_academicos'],
+            ];
+            foreach ($this->columnasPensiones() as $mes => $columna) {
+                if (! array_key_exists($mes, $data['pensiones'] ?? [])) {
+                    continue;
+                }
+                $pension = PensionEstudiante::where('ficha_costo_estudiante_id', $ficha->id)
+                    ->where('mes_numero', $mes)->first();
+                $mov = $movimientos->first(fn ($m) => $this->claseConcepto($m) === 'PENSION' && (int) $m->mes_numero === $mes);
+                if ((! $pension && ! $mov) || $this->tieneTarifaExtemporanea($mov)) {
+                    continue;
+                }
+                $valor = $this->convertirMonedaAFloat($data['pensiones'][$mes]);
+                if ($mov) {
+                    if (! $this->tienePagoConfirmado($mov)) {
+                        $sincronizador->sincronizarPension($student, $mes, $valor);
+                    }
+                    $valor = (float) $mov->refresh()->valor;
+                }
+                if ($pension) {
+                    $this->guardarPersonalizado($pension, $valor);
+                }
+                $valoresAsignados[$columna] = $valor;
+            }
+            if ($asignacionCostos) {
+                $asignacionCostos->update($valoresAsignados);
+            }
+            foreach ($data['otros_costos'] ?? [] as $id => $valor) {
+                $otro = $otros->firstWhere('id', (int) $id);
+                if (! $otro || preg_replace('/\s+/', ' ', Str::upper(Str::ascii(trim(
+                    $otro->conceptoCobro?->descripcion ?? $otro->nombre_concepto ?? ''
+                )))) !== 'GUIAS PEDAGOGICAS'
+                    || $movimientos->contains(fn ($m) => (int) $m->concepto_cobro_id === (int) $otro->concepto_cobro_id)) {
+                    continue;
+                }
+                $this->guardarPersonalizado($otro, $this->convertirMonedaAFloat($valor));
+            }
+            foreach ($data['otros_movimientos'] ?? [] as $id => $valor) {
+                $mov = $movimientos->firstWhere('id', (int) $id);
+                if (! $mov || $this->tieneTarifaExtemporanea($mov) || $this->claseConcepto($mov) !== 'OTRO' || $mov->mes_numero !== null
+                    || ! $mov->concepto_cobro_id || $mov->tipo_concepto !== 'no_obligatorio') {
+                    continue;
+                }
+                $efectivo = $this->actualizarMovimiento($student, $mov, $this->convertirMonedaAFloat($valor), $sincronizador);
+                $otro = $otros->firstWhere('concepto_cobro_id', $mov->concepto_cobro_id);
+                if ($otro) {
+                    $this->guardarPersonalizado($otro, $efectivo);
+                }
+            }
+            $ficha->update([
+                'tipo_pago' => $data['tipo_pago'] ?? 'PRIVADO',
+                'saldo_anterior' => $data['saldo_anterior'],
+                'matricula' => $data['matricula'],
+                'costos_academicos' => $data['costos_academicos'],
+                'pension_inicial' => $data['pension_inicial'],
+                'pagare_no' => $data['pagare_no'] ?? null,
+                'observaciones' => $data['observaciones'] ?? null,
             ]);
-        }
-        
-        return redirect()
-            ->route('costos.estudiante', $student)
-            ->with('success', 'Costos actualizados correctamente.');
+            $this->actualizarTotalesFicha($student, $ficha, (float) $data['poliza_seguro_estudiantil']);
+
+            return redirect()
+                ->route('costos.estudiante', $student)
+                ->with('success', 'Costos actualizados correctamente.');
+        });
     }
 
-    
+
 
 
     public function asignarCostos(Student $student)
     {
-        $student->load(['course']);
+        $resultado = app(\App\Services\Financiero\AsignacionCostosEstudianteService::class)->asignar($student);
 
-        $ficha = FichaCostoEstudiante::firstOrCreate(
-            [
-                'student_id' => $student->id,
-                'periodo_lectivo_id' => $student->periodo_lectivo_id,
-            ],
-            [
-                'sede_id' => $student->sede_id,
-                'tipo_pago' => 'PRIVADO',
-                'mes_causado' => 'MARZO',
-            ]
+        return redirect()->route('costos.estudiante', $student)->with(
+            'success',
+            $resultado === 'asignado'
+                ? 'Costos asignados correctamente.'
+                : 'No se asignaron costos: el grado no tiene configuración.'
         );
+    }
 
-        $asignaciones = AsignacionConcepto::with('conceptoCobro')
+    private function movimientosActivos(Student $student)
+    {
+        return MovimientoCarteraEstudiante::with(['conceptoCobro', 'aplicacionesPago.reciboPago'])
+            ->where('student_id', $student->id)
             ->where('sede_id', $student->sede_id)
             ->where('periodo_lectivo_id', $student->periodo_lectivo_id)
-            ->where('grado', $student->course?->grado)
-            ->where('activo', true)
-            ->orderBy('orden')
-            ->get();
+            ->where('tipo_movimiento', 'causacion')->where('estado', 'activo')->get();
+    }
 
-        $meses = [
-            2 => 'Febrero',
-            3 => 'Marzo',
-            4 => 'Abril',
-            5 => 'Mayo',
-            6 => 'Junio',
-            7 => 'Julio',
-            8 => 'Agosto',
-            9 => 'Septiembre',
-            10 => 'Octubre',
-            11 => 'Noviembre',
-        ];
-        $valorMatricula = 0;
-        $valorPension = 0;
-        $valorCostosAcademicos = 0;
-        foreach ($asignaciones as $asignacion) {
-            $descripcion = Str::upper(Str::ascii($asignacion->conceptoCobro?->descripcion ?? ''));
-            $valor = (int) $asignacion->tarifa_ordinaria;
+    private function claseConcepto($registro): string
+    {
+        $nombre = preg_replace('/\s+/', ' ', Str::upper(Str::ascii(trim(
+            $registro->conceptoCobro?->descripcion ?? $registro->nombre_concepto ?? $registro->descripcion ?? ''
+        ))));
+        if ($nombre === 'SALDO ANTERIOR') return 'SALDO ANTERIOR';
+        if (str_contains($nombre, 'MATRICULA')) return 'MATRICULA';
+        if (str_contains($nombre, 'PENSION')) return 'PENSION';
+        return in_array($nombre, ['PLATAFORMA DE COMUNICACION', 'POLIZA DE SEGURO ESTUDIANTIL'], true) ? $nombre : 'OTRO';
+    }
 
-            if (str_contains($descripcion, 'MATRICULA')) {
-                $valorMatricula = $valor;
-                continue;
-            }
+    private function tieneTarifaExtemporanea(?MovimientoCarteraEstudiante $mov): bool
+    {
+        return $mov !== null && app(CalcularValorVigenteObligacionService::class)
+            ->calcular($mov)['tiene_tarifa_extemporanea'];
+    }
 
-            if (str_contains($descripcion, 'PENSION')) {
-                $valorPension = $valor;
+    private function tienePagoConfirmado(MovimientoCarteraEstudiante $mov): bool
+    {
+        return $mov->aplicacionesPago()->whereHas('reciboPago', fn ($q) => $q->where('estado', ReciboPago::ESTADO_CONFIRMADO))->exists();
+    }
 
-                foreach ($meses as $numero => $mes) {
-                    PensionEstudiante::updateOrCreate(
-                        [
-                            'ficha_costo_estudiante_id' => $ficha->id,
-                            'mes_numero' => $numero,
-                        ],
-                        [
-                            'mes' => $mes,
-                            'valor_base' => $valorPension,
-                            'valor_personalizado' => $valorPension,
-                            'modificado_manual' => false,
-                        ]
-                    );
-                }
-
-                continue;
-            }
-
-            if (str_contains($descripcion, 'COSTOS ACADEMICOS')) {
-                $valorCostosAcademicos = $valor;
-                continue;
-            }
-
-            
-            OtroCostoEstudiante::updateOrCreate(
-                [
-                    'ficha_costo_estudiante_id' => $ficha->id,
-                    'concepto_cobro_id' => $asignacion->concepto_cobro_id,
-                ],
-                [
-                    'nombre_concepto' => $asignacion->conceptoCobro?->descripcion ?? 'Concepto',
-                    'valor_base' => $valor,
-                    'valor_personalizado' => $valor,
-                    'modificado_manual' => false,
-                ]
-            );
+    private function actualizarMovimiento(Student $student, MovimientoCarteraEstudiante $mov, float $valor, SincronizacionCarteraEstudianteService $sincronizador): float
+    {
+        if (! $this->tienePagoConfirmado($mov) && $mov->concepto_cobro_id && $mov->mes_numero === null) {
+            $sincronizador->sincronizarConcepto(student: $student, conceptoCobroId: (int) $mov->concepto_cobro_id, nuevoValor: $valor);
         }
+        return (float) $mov->refresh()->valor;
+    }
 
-        foreach ($meses as $numero => $mes) {
-            CostoMoraEstudiante::firstOrCreate(
-                [
-                    'ficha_costo_estudiante_id' => $ficha->id,
-                    'mes_numero' => $numero,
-                ],
-                [
-                    'mes' => $mes,
-                    'valor_mora' => 0,
-                    'modificado_manual' => false,
-                ]
-            );
-        }
+    private function guardarPersonalizado($registro, float $valor): void
+    {
+        if ((float) $registro->valor_personalizado === $valor && $registro->valor_personalizado !== null) return;
+        $registro->update(['valor_personalizado' => $valor, 'modificado_manual' => $valor != (float) $registro->valor_base]);
+    }
 
-        $totalDeuda =
-            ($ficha->saldo_anterior ?? 0)
-            + $valorMatricula
-            + $valorCostosAcademicos
-            + ($ficha->deudas ?? 0)
-            + ($ficha->otras_deudas ?? 0)
-            - ($ficha->abonos ?? 0);
+    private function columnasPensiones(): array
+    {
+        return [2 => 'pension_febrero', 3 => 'pension_marzo', 4 => 'pension_abril', 5 => 'pension_mayo', 6 => 'pension_junio', 7 => 'pension_julio', 8 => 'pension_agosto', 9 => 'pension_septiembre', 10 => 'pension_octubre', 11 => 'pension_noviembre'];
+    }
 
+    private function actualizarTotalesFicha(Student $student, FichaCostoEstudiante $ficha, float $poliza): void
+    {
+        $movimientos = $this->movimientosActivos($student);
+        $deudas = $movimientos->filter(fn ($m) => $this->claseConcepto($m) === 'PENSION')->keyBy('mes_numero')->sum('valor');
+        $otras = $movimientos->filter(fn ($m) => $this->claseConcepto($m) === 'OTRO')->sum('valor');
+        $historial = app(HistorialPagosService::class)->consultar(studentId: (int) $student->id, sedeId: (int) $student->sede_id, periodoLectivoId: (int) $student->periodo_lectivo_id, estado: ReciboPago::ESTADO_CONFIRMADO, limite: 100);
+        $abonos = collect($historial['filas'] ?? [])->sum(fn ($p) => (float) ($p['valor_pagado'] ?? 0));
+        $mes = app(ResumenCuentaEstudianteService::class)->obtenerUltimoMesCausado($student);
         $ficha->update([
-            'matricula' => $valorMatricula,
-            'costos_academicos' => $valorCostosAcademicos,
-            'pension_inicial' => $valorPension,
-            'total_deuda' => max($totalDeuda, 0),
+            'deudas' => $deudas, 'otras_deudas' => $otras, 'abonos' => $abonos,
+            'mes_causado' => $mes ? strtoupper($mes) : $ficha->mes_causado,
+            'total_deuda' => max(0, (float) $ficha->saldo_anterior + (float) $ficha->matricula + (float) $ficha->costos_academicos + $poliza + $deudas + $otras - $abonos),
         ]);
-
-        AsignacionCostosEstudiante::updateOrCreate(
-            [
-                'student_id' => $student->id,
-                'periodo_lectivo_id' => $student->periodo_lectivo_id,
-            ],
-            [
-                'sede_id' => $student->sede_id,
-
-                'saldo_anterior' => (float) ($ficha->saldo_anterior ?? 0),
-
-                'matricula' => $valorMatricula,
-                'costos_academicos' => $valorCostosAcademicos,
-
-                'pension_febrero' => $valorPension,
-                'pension_marzo' => $valorPension,
-                'pension_abril' => $valorPension,
-                'pension_mayo' => $valorPension,
-                'pension_junio' => $valorPension,
-                'pension_julio' => $valorPension,
-                'pension_agosto' => $valorPension,
-                'pension_septiembre' => $valorPension,
-                'pension_octubre' => $valorPension,
-                'pension_noviembre' => $valorPension,
-
-                'otros_costos_academicos' => 0,
-            ]
-        );
-
-        return redirect()
-            ->route('costos.estudiante', $student)
-            ->with('success', 'Costos asignados correctamente.');
     }
 
     private function convertirMonedaAFloat(mixed $valor): float
@@ -775,7 +742,7 @@ class CostosEstudianteController extends Controller
 
         $valorLimpio = str_replace(',', '.', $valorLimpio);
 
-        return round((float) $valorLimpio, 2);
+        return max(0, round((float) $valorLimpio, 2));
     }
 
 }

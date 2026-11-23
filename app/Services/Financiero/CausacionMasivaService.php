@@ -3,6 +3,7 @@
 namespace App\Services\Financiero;
 
 use App\Models\AsignacionConcepto;
+use App\Models\ConceptoCobro;
 use App\Models\FichaCostoEstudiante;
 use App\Models\MovimientoCarteraEstudiante;
 use App\Models\OtroCostoEstudiante;
@@ -42,8 +43,11 @@ class CausacionMasivaService
                 strtoupper(\Illuminate\Support\Str::random(4))
             );
 
+            $concepto = ConceptoCobro::where('sede_id', $sedeId)->where('periodo_lectivo_id', $periodoLectivoId)->where('activo', true)->findOrFail($conceptoCobroId);
+            $resolver = app(CausacionCostosService::class);
+            $sinTarifa = 0;
             $grados = $grado === 'todos'
-                ? Student::query()
+                ? Student::query()->where('estado', 'activo')
                     ->where('sede_id', $sedeId)
                     ->where(
                         'periodo_lectivo_id',
@@ -90,21 +94,19 @@ class CausacionMasivaService
                         $conceptoCobroId
                     )
                     ->where('activo', true)
-                    ->whereIn('grado', [
-                        $gradoActual,
-                        'todos',
-                    ])
+                    ->where(function ($query) use ($gradoActual) {
+                        $query->where('grado', $gradoActual)
+                            ->orWhereRaw('LOWER(TRIM(grado)) = ?', ['todos']);
+                    })
                     ->orderByRaw(
                         'CASE WHEN grado = ? THEN 0 ELSE 1 END',
                         [$gradoActual]
                     )
                     ->first();
 
-                if (! $asignacion) {
-                    continue;
-                }
+                $tarifa = $asignacion ? ($valorBaseManual ?? $asignacion->tarifa_ordinaria) : null;
 
-                $estudiantes = Student::query()
+                $estudiantes = Student::query()->where('estado', 'activo')
                     ->where('sede_id', $sedeId)
                     ->where(
                         'periodo_lectivo_id',
@@ -149,54 +151,14 @@ class CausacionMasivaService
                         continue;
                     }
 
-                    $valorBase = $valorBaseManual !== null
-                        ? round($valorBaseManual, 2)
-                        : round(
-                            (float) (
-                                $asignacion->tarifa_ordinaria
-                                ?? 0
-                            ),
-                            2
-                        );
-                    $valorPersonalizado = 0;
-                    $valorFinal = $valorBase;
-
-                    $ficha = FichaCostoEstudiante::query()
-                        ->where('student_id', $student->id)
-                        ->where('periodo_lectivo_id', $periodoLectivoId)
-                        ->first();
-
-                    if ($ficha) {
-                        $descripcionConcepto = Str::upper(Str::ascii($asignacion->conceptoCobro?->descripcion ?? ''));
-
-                        if (str_contains($descripcionConcepto, 'MATRICULA') && (float) $ficha->matricula > 0) {
-                            if ((float) $ficha->matricula != $valorBase) {
-                                $valorPersonalizado = (float) $ficha->matricula;
-                                $valorFinal = $valorPersonalizado;
-                            }
-                        }
-                        if ($mesNumero) {
-                            $pension = PensionEstudiante::query()
-                                ->where('ficha_costo_estudiante_id', $ficha->id)
-                                ->where('mes_numero', $mesNumero)
-                                ->first();
-
-                            if ($pension && (float) $pension->valor_personalizado > 0) {
-                                $valorPersonalizado = (float) $pension->valor_personalizado;
-                                $valorFinal = $valorPersonalizado;
-                            }
-                        } else {
-                            $otroCosto = OtroCostoEstudiante::query()
-                                ->where('ficha_costo_estudiante_id', $ficha->id)
-                                ->where('concepto_cobro_id', $conceptoCobroId)
-                                ->first();
-
-                            if ($otroCosto && (float) $otroCosto->valor_personalizado > 0) {
-                                $valorPersonalizado = (float) $otroCosto->valor_personalizado;
-                                $valorFinal = $valorPersonalizado;
-                            }
-                        }
+                    $valores = $resolver->resolverValores($student, $concepto, $mesNumero, $tarifa);
+                    if ($valores === null) {
+                        $omitidos++;
+                        $sinTarifa++;
+                        continue;
                     }
+                    [$valorBase, $valorPersonalizado, $valorFinal] = $valores;
+                    $valorPersonalizado ??= 0;
 
                     MovimientoCarteraEstudiante::create([
                         'student_id' => $student->id,
@@ -206,14 +168,14 @@ class CausacionMasivaService
                         'concepto_cobro_id' => $conceptoCobroId,
                         'grado' => $gradoActual,
                         'tipo_movimiento' => 'causacion',
-                        'tipo_concepto' => $asignacion->conceptoCobro?->obligatorio ? 'obligatorio' : 'no_obligatorio',
+                        'tipo_concepto' => $concepto->obligatorio ? 'obligatorio' : 'no_obligatorio',
                         'mes' => $mesNumero ? $this->nombreMes($mesNumero) : null,
                         'mes_numero' => $mesNumero,
                         'valor_base' => $valorBase,
                         'valor_personalizado' => $valorPersonalizado,
                         'valor' => $valorFinal,
                         'estado' => 'activo',
-                        'descripcion' => $asignacion->conceptoCobro?->descripcion,
+                        'descripcion' => $concepto->descripcion,
                         'referencia' => $referenciaLote,
                         'causado_por' => $userId,
                         'causado_en' => now(),
@@ -228,6 +190,7 @@ class CausacionMasivaService
             return [
                 'creados' => $creados,
                 'omitidos' => $omitidos,
+                'sin_tarifa' => $sinTarifa,
                 'estudiantes' => $totalEstudiantes,
                 'total_causado' => $totalCausado,
             ];

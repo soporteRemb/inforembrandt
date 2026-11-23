@@ -9,6 +9,8 @@ use App\Models\TipoLimiteExtemporaneo;
 use App\Models\FormaPago;
 
 use App\Traits\HasPagePermissions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 
 use Filament\Notifications\Notification;
@@ -41,6 +43,7 @@ class OtrosParametros extends Page
     public array $jornadas = [];
     public array $tiposLimite = [];
     public array $formasPago = [];
+    public string $proximoConsecutivoBancario = '';
 
 
     public function mount(): void
@@ -50,6 +53,10 @@ class OtrosParametros extends Page
         $this->cargarJornadas();
         $this->cargarTiposLimite();
         $this->cargarFormasPago();
+
+        if (auth()->user()?->hasAnyRole(['superadmin', 'admin', 'sistemas'])) {
+            $this->cargarConsecutivoBancario();
+        }
     }
 
     public function cargarRangos(): void
@@ -425,6 +432,80 @@ class OtrosParametros extends Page
 
         unset($this->formasPago[$index]);
         $this->formasPago = array_values($this->formasPago);
+    }
+
+    public function cargarConsecutivoBancario(): void
+    {
+        abort_unless(auth()->user()?->hasAnyRole(['superadmin', 'admin', 'sistemas']), 403);
+
+        $ultimo = DB::table('consecutivos_exportacion_bancaria')
+            ->where('id', 1)
+            ->value('ultimo_consecutivo');
+
+        if ($ultimo === null) {
+            throw new \RuntimeException(
+                'No se encontró el contador bancario.'
+            );
+        }
+
+        $this->proximoConsecutivoBancario = (string) ((int) $ultimo + 1);
+    }
+
+    public function guardarConsecutivoBancario(): void
+    {
+        abort_unless(auth()->user()?->hasAnyRole(['superadmin', 'admin', 'sistemas']), 403);
+
+        $this->validate([
+            'proximoConsecutivoBancario' => [
+                'required',
+                'integer',
+                'min:1',
+                'max:9999999999999',
+            ],
+        ]);
+
+        try {
+            DB::transaction(function () {
+                $registro = DB::table('consecutivos_exportacion_bancaria')
+                    ->where('id', 1)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $registro) {
+                    throw new \RuntimeException(
+                        'No se encontró el contador bancario.'
+                    );
+                }
+
+                $proximoActual = (int) $registro->ultimo_consecutivo + 1;
+                $nuevoProximo = (int) $this->proximoConsecutivoBancario;
+
+                if ($nuevoProximo < $proximoActual) {
+                    throw ValidationException::withMessages([
+                        'proximoConsecutivoBancario' =>
+                            "El próximo consecutivo no puede ser menor que {$proximoActual}.",
+                    ]);
+                }
+
+                DB::table('consecutivos_exportacion_bancaria')
+                    ->where('id', 1)
+                    ->update([
+                        'ultimo_consecutivo' => $nuevoProximo - 1,
+                        'updated_at' => now(),
+                    ]);
+            }, 3);
+
+            $this->cargarConsecutivoBancario();
+
+            Notification::make()
+                ->title('Consecutivo bancario actualizado correctamente')
+                ->success()
+                ->send();
+
+        } catch (ValidationException $exception) {
+            $this->cargarConsecutivoBancario();
+            throw $exception;
+        }
     }
 
 }

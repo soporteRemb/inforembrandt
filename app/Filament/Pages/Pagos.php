@@ -15,6 +15,7 @@ use App\Services\Financiero\Pagos\CrearAcuerdoPagoService;
 use App\Services\Financiero\Pagos\ActualizarEstadoAcuerdoPagoService;
 use App\Services\Financiero\Pagos\ActualizarAcuerdoPagoService;
 use App\Services\Financiero\Pagos\BuscarReciboGlobalService;
+use App\Services\Financiero\Pagos\ExportarArchivoPlanoBancarioService;
 
 
 use App\Services\Financiero\Pagos\Pdf\ReciboPdfService;
@@ -172,7 +173,7 @@ class Pagos extends Page
 
     public ?string $acuerdoFechaCompromiso = null;
 
-    
+
 
     public string $acuerdoTexto = '';
 
@@ -206,10 +207,252 @@ class Pagos extends Page
 
     public bool $mostrarModalBuscarRecibo = false;
 
+    public bool $mostrarModalExportacionBancaria = false;
+
+    public string $exportacionMes = '';
+
+    public string $exportacionAnio = '';
+
+    public ?string $exportacionFechaVencimiento = null;
+
+    public array $exportacionAdvertencias = [];
+
+    public int $exportacionTotalValidos = 0;
+
+    public bool $exportacionRequiereConfirmacion = false;
+
+    public bool $exportacionValidada = false;
+
     public string $numeroReciboBusqueda = '';
 
     public ?string $urlExtractoGenerado = null;
-    
+
+
+
+    public function abrirModalExportacionBancaria(): void
+    {
+        $this->resetValidation();
+
+        $this->exportacionMes = mb_strtoupper(
+            now()->locale('es')->translatedFormat('F')
+        );
+
+        $this->exportacionAnio = (string) (session('anio') ?? now()->year);
+
+        $this->exportacionFechaVencimiento = null;
+
+        $this->exportacionAdvertencias = [];
+        $this->exportacionTotalValidos = 0;
+        $this->exportacionRequiereConfirmacion = false;
+
+        $this->mostrarModalExportacionBancaria = true;
+
+        $this->exportacionValidada = false;
+    }
+
+    public function cerrarModalExportacionBancaria(): void
+    {
+        $this->mostrarModalExportacionBancaria = false;
+
+        $this->resetValidation();
+    }
+
+
+    public function validarExportacionBancaria(): void
+    {
+        $this->validate([
+            'exportacionMes' => [
+                'required',
+                'in:ENERO,FEBRERO,MARZO,ABRIL,MAYO,JUNIO,JULIO,AGOSTO,SEPTIEMBRE,OCTUBRE,NOVIEMBRE,DICIEMBRE',
+            ],
+            'exportacionAnio' => [
+                'required',
+                'integer',
+                'between:2000,2100',
+            ],
+            'exportacionFechaVencimiento' => [
+                'required',
+                'date_format:Y-m-d',
+            ],
+        ]);
+
+        $this->exportacionAdvertencias = [];
+        $this->exportacionTotalValidos = 0;
+        $this->exportacionRequiereConfirmacion = false;
+
+        $this->exportacionValidada = false;
+
+        if (!$this->sede_id || !$this->periodo_lectivo_id) {
+            Notification::make()
+                ->title('No se encontró una sede o periodo lectivo activo.')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $resultado = app(
+            ExportarArchivoPlanoBancarioService::class
+        )->validarEstudiantes(
+            (int) $this->sede_id,
+            (int) $this->periodo_lectivo_id
+        );
+
+        $this->exportacionAdvertencias = $resultado['omitibles'];
+        $this->exportacionTotalValidos = $resultado['total_validos'];
+
+        if ($resultado['total_validos'] === 0) {
+            Notification::make()
+                ->title('No hay estudiantes válidos para exportar.')
+                ->body('Revise los datos de los estudiantes y sus deudores económicos.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        if ($resultado['total_omitibles'] > 0) {
+            $this->exportacionRequiereConfirmacion = true;
+
+            Notification::make()
+                ->title('Se encontraron estudiantes con información incompleta.')
+                ->body('Revise las advertencias antes de continuar.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $this->exportacionValidada = true;
+
+        Notification::make()
+            ->title('Validación bancaria exitosa.')
+            ->body(
+                "Se encontraron {$resultado['total_validos']} estudiantes válidos para exportar."
+            )
+            ->success()
+            ->send();
+    }
+
+    public function generarExportacionBancaria(
+        bool $omitirInvalidos = false
+    ): \Symfony\Component\HttpFoundation\StreamedResponse|null {
+        $this->validate([
+            'exportacionMes' => [
+                'required',
+                'in:ENERO,FEBRERO,MARZO,ABRIL,MAYO,JUNIO,JULIO,AGOSTO,SEPTIEMBRE,OCTUBRE,NOVIEMBRE,DICIEMBRE',
+            ],
+            'exportacionAnio' => [
+                'required',
+                'integer',
+                'between:2000,2100',
+            ],
+            'exportacionFechaVencimiento' => [
+                'required',
+                'date_format:Y-m-d',
+            ],
+        ]);
+
+        if (!$this->sede_id || !$this->periodo_lectivo_id) {
+            Notification::make()
+                ->title('No se encontró una sede o periodo lectivo activo.')
+                ->danger()
+                ->send();
+
+            return null;
+        }
+
+        $servicio = app(ExportarArchivoPlanoBancarioService::class);
+
+        // Revalidar siempre antes de reservar consecutivos.
+        $validacion = $servicio->validarEstudiantes(
+            (int) $this->sede_id,
+            (int) $this->periodo_lectivo_id
+        );
+
+        $this->exportacionAdvertencias = $validacion['omitibles'];
+        $this->exportacionTotalValidos = $validacion['total_validos'];
+
+        if ($validacion['total_validos'] === 0) {
+            $this->exportacionRequiereConfirmacion = false;
+
+            Notification::make()
+                ->title('No hay estudiantes válidos para exportar.')
+                ->warning()
+                ->send();
+
+            return null;
+        }
+
+        if (
+            $validacion['total_omitibles'] > 0
+            && !$omitirInvalidos
+        ) {
+            $this->exportacionRequiereConfirmacion = true;
+
+            Notification::make()
+                ->title('Debe confirmar la omisión de estudiantes.')
+                ->warning()
+                ->send();
+
+            return null;
+        }
+
+        try {
+            $resultado = $servicio->generarTxt(
+                (int) $this->sede_id,
+                (int) $this->periodo_lectivo_id,
+                $this->exportacionMes,
+                (int) $this->exportacionAnio,
+                $this->exportacionFechaVencimiento,
+                $omitirInvalidos
+            );
+
+            if (!$resultado['generado']) {
+                $this->exportacionRequiereConfirmacion =
+                    $resultado['requiere_confirmacion'];
+
+                $this->exportacionAdvertencias =
+                    $resultado['validacion']['omitibles'];
+
+                $this->exportacionTotalValidos =
+                    $resultado['validacion']['total_validos'];
+
+                return null;
+            }
+
+            $this->mostrarModalExportacionBancaria = false;
+            $this->exportacionRequiereConfirmacion = false;
+
+            Notification::make()
+                ->title('Archivo bancario generado correctamente.')
+                ->body(
+                    "Se generaron {$resultado['total_registros']} registros."
+                )
+                ->success()
+                ->send();
+
+            return response()->streamDownload(
+                function () use ($resultado) {
+                    echo $resultado['contenido'];
+                },
+                $resultado['nombre_archivo'],
+                [
+                    'Content-Type' => 'text/plain; charset=UTF-8',
+                ]
+            );
+        } catch (Throwable $e) {
+            report($e);
+
+            Notification::make()
+                ->title('No fue posible generar el archivo bancario.')
+                ->body('Revise el registro de errores del sistema.')
+                ->danger()
+                ->send();
+
+            return null;
+        }
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -724,8 +967,8 @@ class Pagos extends Page
         /*
         Por decisión funcional de la primera versión, la referencia de
         consignación y la fecha NO bloquean el registro del pago.
-    
-        
+
+
         if (
             ($formaPago['requiere_referencia'] ?? false)
             && trim($this->referenciaPago) === ''
@@ -1013,7 +1256,7 @@ class Pagos extends Page
 
             $this->limpiarFormularioPago();
 
-            
+
 
             /*
             |--------------------------------------------------------------------------
@@ -1490,7 +1733,7 @@ class Pagos extends Page
         }
     }
 
-   
+
 
 
     public function abrirModalAnulacion(
@@ -1731,7 +1974,7 @@ class Pagos extends Page
         $this->acuerdoPersona = '';
         $this->acuerdoParentesco = '';
         $this->acuerdoFechaCompromiso = null;
-        
+
         $this->acuerdoTexto = '';
         $this->acuerdoEvidencias = [];
         $this->acuerdoEvidenciasNuevas = [];
@@ -1788,7 +2031,7 @@ class Pagos extends Page
                 'date',
             ],
 
-            
+
 
             'acuerdoTexto' => [
                 'required',
@@ -2007,7 +2250,7 @@ class Pagos extends Page
         $this->acuerdoEvidenciasGuardadas =
             $acuerdo['evidencias'] ?? [];
 
-        
+
 
         $this->acuerdoEstado =
             (string) ($acuerdo['estado'] ?? 'vigente');
@@ -2023,7 +2266,7 @@ class Pagos extends Page
     }
 
 
-    
+
     public function guardarEstadoAcuerdoPago(
         ActualizarEstadoAcuerdoPagoService $servicio,
         AcuerdosPagoService $acuerdosPagoService,

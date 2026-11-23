@@ -25,4 +25,12 @@ class OtroCostoEstudiante extends Model
     {
         return $this->belongsTo(FichaCostoEstudiante::class, 'ficha_costo_estudiante_id');
     }
+
+    public function conceptoCobro()
+    {
+        return $this->belongsTo(
+            \App\Models\ConceptoCobro::class,
+            'concepto_cobro_id'
+        );
+    }
 }

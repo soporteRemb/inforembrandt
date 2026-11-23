@@ -783,66 +783,11 @@ class CausacionCostos extends Page
             }
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Control general de duplicados para conceptos obligatorios
-        |--------------------------------------------------------------------------
-        |
-        | Los conceptos no obligatorios se validan estudiante por estudiante
-        | dentro de CausacionMasivaService. Esto permite que los estudiantes
-        | que ya tienen el concepto sean omitidos y que los nuevos sí se creen.
-        |
-        | Cuando se seleccionan todos los grados, también se deja que el servicio
-        | realice la validación individual para no bloquear grados pendientes.
-        */
-        if (
-            $obligatorioListo
-            && $this->grado_obligatorio !== 'todos'
-        ) {
-            $mesNumeroValidar =
-                $this->conceptoObligatorioEsPension()
-                && $this->mes_pension
-                    ? (int) $this->mes_pension
-                    : null;
-
-            $yaExisteCausacionActiva =
-                MovimientoCarteraEstudiante::query()
-                    ->where('sede_id', $this->sede_id)
-                    ->where(
-                        'periodo_lectivo_id',
-                        $this->periodo_lectivo_id
-                    )
-                    ->where(
-                        'grado',
-                        $this->grado_obligatorio
-                    )
-                    ->where(
-                        'concepto_cobro_id',
-                        $this->concepto_obligatorio_id
-                    )
-                    ->where(
-                        'mes_numero',
-                        $mesNumeroValidar
-                    )
-                    ->where(
-                        'tipo_movimiento',
-                        'causacion'
-                    )
-                    ->where('estado', 'activo')
-                    ->exists();
-
-            if ($yaExisteCausacionActiva) {
-                Notification::make()
-                    ->title('Esta causación ya existe.')
-                    ->body(
-                        'Para volver a causarla, primero debe reversar '
-                        . 'la causación activa.'
-                    )
-                    ->warning()
-                    ->send();
-
-                return;
-            }
+        // Los duplicados se validan individualmente en CausacionMasivaService.
+        if ($obligatorioListo) {
+            $this->calcularResumenObligatorio();
+        } else {
+            $this->calcularResumenNoObligatorio();
         }
 
         $this->tipoCausacion = $obligatorioListo
@@ -996,6 +941,7 @@ class CausacionCostos extends Page
                 . $resultado['creados']
                 . ' | Omitidos: '
                 . $resultado['omitidos']
+                . (($resultado['sin_tarifa'] ?? 0) > 0 ? ' (sin tarifa: ' . $resultado['sin_tarifa'] . ')' : '')
                 . ' | Total: $'
                 . number_format(
                     $resultado['total_causado'],
@@ -1612,6 +1558,7 @@ class CausacionCostos extends Page
         $asignadoATodos = $gradosAsignados->contains('todos');
 
         $query = Student::query()
+            ->where('estado', 'activo')
             ->with('course')
             ->where('sede_id', $this->sede_id)
             ->where(
