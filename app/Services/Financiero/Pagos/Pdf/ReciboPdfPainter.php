@@ -567,7 +567,36 @@ class ReciboPdfPainter
         | Filas
         |--------------------------------------------------------------------------
         */
-        $lineas = $data['lineas'] ?? [];
+        $lineas = [];
+
+        foreach ($data['lineas'] ?? [] as $linea) {
+            $lineas[] = $linea;
+
+            if ((float) ($linea['valor_comision'] ?? 0) > 0) {
+                $porcentaje = rtrim(
+                    rtrim(
+                        number_format(
+                            (float) $linea['porcentaje_comision'],
+                            4,
+                            ',',
+                            '.'
+                        ),
+                        '0'
+                    ),
+                    ','
+                );
+
+                $lineas[] = [
+                    'concepto' => "Comisión bancaria ({$porcentaje} %)",
+                    'mes' => '—',
+                    'forma_pago' => $linea['forma_pago'] ?? '—',
+                    'numero_referencia' => null,
+                    'fecha_consignacion' => null,
+                    'descuento' => 0,
+                    'valor_recibido' => (float) $linea['valor_comision'],
+                ];
+            }
+        }
 
         if ($lineas === []) {
             $pdf->SetFont('Arial', '', 7.5);
@@ -874,10 +903,20 @@ class ReciboPdfPainter
             ];
         }
 
+        if ((float) ($data['total_comision_bancaria'] ?? 0) > 0) {
+            $filasTotales[] = [
+                'etiqueta' => 'Comisión bancaria',
+                'valor' => (float) $data['total_comision_bancaria'],
+                'negativo' => false,
+                'es_total' => false,
+            ];
+        }
         $filasTotales[] = [
             'etiqueta' => 'TOTAL PAGADO',
             'valor' => (float) (
-                $data['total_recibido'] ?? 0
+                $data['total_recibo_con_comision']
+                ?? $data['total_recibido']
+                ?? 0
             ),
             'negativo' => false,
             'es_total' => true,

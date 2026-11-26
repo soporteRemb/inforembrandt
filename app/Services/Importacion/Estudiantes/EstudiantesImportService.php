@@ -278,6 +278,17 @@ class EstudiantesImportService extends BaseImportService implements ImportadorIn
 
                 /*
                 |--------------------------------------------------------------------------
+                | Identificar estudiante previamente promocionado
+                |--------------------------------------------------------------------------
+                */
+
+                $esEstudiantePromocionado =
+                    $esArchivoPreMatricula
+                    && $studentExistente
+                    && filled($studentExistente->promocionado_desde_student_id);
+
+                /*
+                |--------------------------------------------------------------------------
                 | Curso o sección
                 |--------------------------------------------------------------------------
                 |
@@ -311,7 +322,9 @@ class EstudiantesImportService extends BaseImportService implements ImportadorIn
                 |
                 */
 
-                if ($cursoExcel !== '') {
+                if ($esEstudiantePromocionado) {
+                    $course = null;
+                } elseif ($cursoExcel !== '') {
                     $course = Course::query()
                         ->where('sede_id', $sedeId)
                         ->where(
@@ -610,6 +623,20 @@ class EstudiantesImportService extends BaseImportService implements ImportadorIn
                         $observacionesImportacion ?: null,
                 ];
 
+                /*
+                |--------------------------------------------------------------------------
+                | Conservar información académica de promoción
+                |--------------------------------------------------------------------------
+                */
+
+                if ($esEstudiantePromocionado) {
+                    unset(
+                        $datosStudent['course_id'],
+                        $datosStudent['ultimo_grado'],
+                        $datosStudent['fecha_matricula'],
+                        $datosStudent['estado']
+                    );
+                }
                 /*
                 |--------------------------------------------------------------------------
                 | Estudiante existente

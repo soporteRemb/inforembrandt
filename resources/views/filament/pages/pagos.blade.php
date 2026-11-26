@@ -3625,6 +3625,119 @@
 
 
 
+        /* =========================================================
+        SELECTOR DE ARCHIVO - IMPORTACIÓN BANCARIA
+        ========================================================= */
+
+        .pagos-field label.pagos-banco-upload {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            min-height: 80px;
+            padding: 16px 18px;
+            margin: 0;
+            border: 1px dashed #cbd5e1;
+            border-radius: 12px;
+            background: #f5f7fa;
+            cursor: pointer;
+            transition: all .16s ease;
+        }
+
+        .pagos-field label.pagos-banco-upload:hover {
+            border-color: #94a3b8;
+            background: #eef2f7;
+        }
+
+        .pagos-banco-upload:focus-within {
+            outline: 2px solid #94a3b8;
+            outline-offset: 2px;
+        }
+
+        .pagos-banco-upload-input {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .pagos-banco-upload-input:disabled {
+            cursor: not-allowed;
+        }
+
+        .pagos-banco-upload-icon {
+            display: grid;
+            place-items: center;
+            flex: 0 0 42px;
+            width: 42px;
+            height: 42px;
+            border: 1px solid #dbe4ef;
+            border-radius: 12px;
+            background: #eef3f8;
+            color: #64748b;
+        }
+
+        .pagos-banco-upload-icon svg {
+            width: 21px;
+            height: 21px;
+        }
+
+        .pagos-banco-upload-text {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+        }
+
+        .pagos-banco-upload-text strong {
+            font-size: 14px;
+            font-weight: 700;
+            color: #0f172a;
+            overflow-wrap: anywhere;
+        }
+
+        .pagos-banco-upload-text span {
+            font-size: 12px;
+            font-weight: 400;
+            color: #64748b;
+        }
+
+
+
+        .pagos-banco-upload-loading {
+            align-items: center;
+            gap: 9px;
+            margin-top: 10px;
+            padding: 10px 14px;
+            border: 1px solid #dbeafe;
+            border-radius: 8px;
+            background: #eff6ff;
+            color: #2563eb;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .pagos-banco-upload-spinner {
+            flex-shrink: 0;
+            width: 18px;
+            height: 18px;
+            animation: pagos-banco-spin 1s linear infinite;
+        }
+
+        @keyframes pagos-banco-spin {
+            from {
+                transform: rotate(0deg);
+            }
+
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+
+
     </style>
 
 
@@ -3699,15 +3812,13 @@
 
                 <button
                     type="button"
-                    class="pagos-header-action pagos-header-action-disabled"
-                    disabled
-                    title="Función disponible próximamente"
+                    class="pagos-header-action"
+                    wire:click="abrirModalImportacionBancaria"
+                    title="Importar pagos desde archivo Excel bancario"
                 >
                     <x-heroicon-o-building-library />
 
                     <span>Importar bancos</span>
-
-                    <small>Próximamente</small>
                 </button>
             </div>
         </div>
@@ -4180,6 +4291,42 @@
                                 >
                             </div>
 
+
+                            @if($this->aplicaComisionBancaria)
+                                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+
+                                    <div class="pagos-field">
+                                        <label>Porcentaje comisión (%)</label>
+
+                                        <input
+                                            type="text"
+                                            inputmode="decimal"
+                                            class="pagos-input"
+                                            wire:model.live.debounce.300ms="porcentajeComision"
+                                            placeholder="Ej.: 2.5"
+                                            maxlength="8"
+                                        >
+                                    </div>
+
+                                    <div class="pagos-field">
+                                        <label>Valor comisión</label>
+
+                                        <input
+                                            type="text"
+                                            class="pagos-input"
+                                            value="$ {{ number_format($this->valorComision, 0, ',', '.') }}"
+                                            readonly
+                                            style="background:#f8fafc; font-weight:600;"
+                                        >
+                                    </div>
+
+                                </div>
+                            @endif
+
+
+
+
+
                             {{-- Resumen de esta transacción --}}
                             <div class="pagos-transaction-summary">
 
@@ -4208,6 +4355,22 @@
                                         ) }}
                                     </strong>
                                 </div>
+
+
+
+                                @if($this->aplicaComisionBancaria)
+                                    <div class="pagos-transaction-summary-row">
+                                        <span>Comisión bancaria</span>
+
+                                        <strong>
+                                            $ {{ number_format($this->valorComision, 0, ',', '.') }}
+                                        </strong>
+                                    </div>
+                                @endif
+
+
+
+
 
                                 <div class="pagos-transaction-summary-row pagos-transaction-total">
                                     <span>Total recibido</span>
@@ -5325,6 +5488,64 @@
 
 
 
+
+
+
+
+                                {{-- INFORMACIÓN BANCARIA ORIGINAL --}}
+                                @if(!empty($detalleRecibo['pago_bancario']))
+
+                                    <section class="pagos-receipt-detail-section">
+
+                                        <h3>Información bancaria original</h3>
+
+                                        <div class="pagos-receipt-detail-grid">
+
+                                            @foreach([
+                                                'id_banco' => 'ID',
+                                                'no_pago' => 'NoPago',
+                                                'fecha' => 'Fecha',
+                                                'total' => 'Total',
+                                                'id_cliente' => 'idCliente',
+                                                'nombre_cliente' => 'NombreCliente',
+                                                'apellido_cliente' => 'ApellidoCliente',
+                                                'campo1' => 'Campo1',
+                                                'campo2' => 'Campo2'
+                                            ] as $campo => $etiqueta)
+
+                                                <div>
+                                                    <span>{{ $etiqueta }}</span>
+
+                                                    <strong>
+                                                        @if($campo === 'total')
+                                                            ${{ number_format($detalleRecibo['pago_bancario'][$campo], 2, ',', '.') }}
+                                                        @else
+                                                            {{ $detalleRecibo['pago_bancario'][$campo] ?? '—' }}
+                                                        @endif
+                                                    </strong>
+                                                </div>
+
+                                            @endforeach
+
+                                        </div>
+
+                                    </section>
+
+                                @endif
+
+
+
+
+
+
+
+
+
+
+
+
+
+
                                 {{-- DETALLE DEL PAGO --}}
                                 <section class="pagos-receipt-detail-section">
                                     <h3>Detalle del pago</h3>
@@ -5439,6 +5660,30 @@
                                                     @endif
                                                 </div>
 
+
+                                                @if(($linea['valor_comision'] ?? 0) > 0)
+                                                    <div class="pagos-receipt-detail-note">
+                                                        Comisión bancaria
+                                                        ({{ rtrim(rtrim(number_format(
+                                                            $linea['porcentaje_comision'],
+                                                            4,
+                                                            ',',
+                                                            '.'
+                                                        ), '0'), ',') }} %):
+
+                                                        <strong>
+                                                            $ {{ number_format(
+                                                                $linea['valor_comision'],
+                                                                0,
+                                                                ',',
+                                                                '.'
+                                                            ) }}
+                                                        </strong>
+                                                    </div>
+                                                @endif
+
+
+
                                                 @if(filled($linea['detalle']))
                                                     <div class="pagos-receipt-detail-note">
                                                         {{ $linea['detalle'] }}
@@ -5497,12 +5742,30 @@
                                         </div>
                                     @endif
 
+
+                                    @if(($detalleRecibo['total_comision_bancaria'] ?? 0) > 0)
+                                        <div>
+                                            <span>Comisión bancaria</span>
+
+                                            <strong>
+                                                $ {{ number_format(
+                                                    $detalleRecibo['total_comision_bancaria'],
+                                                    0,
+                                                    ',',
+                                                    '.'
+                                                ) }}
+                                            </strong>
+                                        </div>
+                                    @endif
+
                                     <div class="pagos-receipt-detail-total">
                                         <span>Total pagado</span>
 
                                         <strong>
                                             $ {{ number_format(
-                                                $detalleRecibo['total_recibido'] ?? 0,
+                                                $detalleRecibo['total_recibo_con_comision']
+                                                    ?? $detalleRecibo['total_recibido']
+                                                    ?? 0,
                                                 0,
                                                 ',',
                                                 '.'
@@ -6558,6 +6821,366 @@
                 </div>
             </div>
         @endif
+
+
+
+
+
+
+
+
+        {{-- MODAL IMPORTACIÓN BANCARIA --}}
+        @if($mostrarModalImportacionBancaria)
+            <div class="pagos-modal-backdrop">
+
+                <div
+                    class="pagos-modal-card"
+                    style="width: 96%; max-width: 1350px;"
+                >
+                    <div class="pagos-modal-header">
+                        <div>
+                            <span>Conciliación bancaria</span>
+                            <h3>Importar pagos bancarios</h3>
+                        </div>
+
+                        <button
+                            type="button"
+                            class="pagos-slideover-close"
+                            wire:click="cerrarModalImportacionBancaria"
+                            wire:loading.attr="disabled"
+                            wire:target="confirmarImportacionBancaria"
+                        >
+                            <x-heroicon-o-x-mark />
+                        </button>
+                    </div>
+
+                    <div
+                        class="pagos-modal-body"
+                        style="max-height: 70vh; overflow-y: auto;"
+                    >
+
+                        @if(!$importacionBancariaFinalizada)
+
+                            <div class="pagos-field">
+                                <label>
+                                    Archivo Excel bancario
+                                </label>
+
+                                <label class="pagos-banco-upload">
+
+                                    <input
+                                        type="file"
+                                        wire:model="archivoImportacionBancaria"
+                                        accept=".xls,.xlsx"
+                                        wire:loading.attr="disabled"
+                                        wire:target="confirmarImportacionBancaria,previsualizarImportacionBancaria"
+                                        class="pagos-banco-upload-input"
+                                    >
+
+                                    <div class="pagos-banco-upload-icon">
+
+                                        @if($archivoImportacionBancaria)
+                                            <x-heroicon-o-document-check />
+                                        @else
+                                            <x-heroicon-o-document-arrow-up />
+                                        @endif
+
+                                    </div>
+
+                                    <div class="pagos-banco-upload-text">
+
+                                        @if($archivoImportacionBancaria)
+
+                                            <strong>
+                                                {{ $archivoImportacionBancaria->getClientOriginalName() }}
+                                            </strong>
+
+                                            <span>
+                                                Archivo seleccionado. Haga clic para cambiarlo.
+                                            </span>
+
+                                        @else
+
+                                            <strong>
+                                                Seleccionar archivo Excel bancario
+                                            </strong>
+
+                                            <span>
+                                                Formatos permitidos: .xlsx, .xls
+                                            </span>
+
+                                        @endif
+
+                                    </div>
+
+                                </label>
+
+                                @error('archivoImportacionBancaria')
+                                    <div style="color: #dc2626; font-size: 12px;">
+                                        {{ $message }}
+                                    </div>
+                                @enderror
+
+                                <div
+                                    wire:loading.flex
+                                    wire:target="archivoImportacionBancaria"
+                                    class="pagos-banco-upload-loading"
+                                >
+                                    <x-heroicon-o-arrow-path
+                                        class="pagos-banco-upload-spinner"
+                                    />
+
+                                    <span>Cargando archivo Excel, por favor espere...</span>
+                                </div>
+                            </div>
+
+                            <div style="margin-top: 12px;">
+                                <button
+                                    type="button"
+                                    class="pagos-btn pagos-btn-outline-blue"
+                                    wire:click="previsualizarImportacionBancaria"
+                                    wire:loading.attr="disabled"
+                                    wire:target="archivoImportacionBancaria,previsualizarImportacionBancaria,confirmarImportacionBancaria"
+                                    @disabled(!$archivoImportacionBancaria)
+                                >
+                                    <x-heroicon-o-eye
+                                        class="pagos-btn-icon"
+                                    />
+
+                                    Leer y previsualizar archivo
+                                </button>
+                            </div>
+
+                            @if(!empty($vistaPreviaBancaria))
+
+                                <div style="margin: 18px 0; font-size: 13px;">
+                                    <strong>Filas leídas:</strong>
+                                    {{ $vistaPreviaBancaria['filas_leidas'] }}
+
+                                    &nbsp; | &nbsp;
+
+                                    <strong>Registros válidos:</strong>
+                                    {{ count($vistaPreviaBancaria['registros']) }}
+
+                                    &nbsp; | &nbsp;
+
+                                    <strong>Inconsistencias:</strong>
+                                    {{ count($vistaPreviaBancaria['inconsistencias']) }}
+
+                                    &nbsp; | &nbsp;
+
+                                    <strong>Total:</strong>
+                                    ${{ number_format($vistaPreviaBancaria['total'], 2, ',', '.') }}
+                                </div>
+
+                                <div style="overflow: auto; max-height: 350px;">
+                                    <table
+                                        style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;"
+                                    >
+                                        <thead style="background: #f1f5f9;">
+                                            <tr>
+                                                @foreach([
+                                                    'Fila',
+                                                    'ID',
+                                                    'NoPago',
+                                                    'Fecha',
+                                                    'Total',
+                                                    'idCliente',
+                                                    'NombreCliente',
+                                                    'ApellidoCliente',
+                                                    'Campo1',
+                                                    'Campo2'
+                                                ] as $encabezado)
+                                                    <th style="padding: 10px; text-align: left;">
+                                                        {{ $encabezado }}
+                                                    </th>
+                                                @endforeach
+                                            </tr>
+                                        </thead>
+
+                                        <tbody>
+                                            @foreach($vistaPreviaBancaria['registros'] as $registro)
+                                                <tr
+                                                    style="border-bottom: 1px solid #e2e8f0;"
+                                                    wire:key="banco-fila-{{ $registro['fila'] }}"
+                                                >
+                                                    @foreach([
+                                                        'fila',
+                                                        'id_banco',
+                                                        'no_pago',
+                                                        'fecha',
+                                                        'total',
+                                                        'id_cliente',
+                                                        'nombre_cliente',
+                                                        'apellido_cliente',
+                                                        'campo1',
+                                                        'campo2'
+                                                    ] as $campo)
+                                                        <td style="padding: 8px 10px;">
+                                                            @if($campo === 'total')
+                                                                ${{ number_format($registro[$campo], 2, ',', '.') }}
+                                                            @else
+                                                                {{ $registro[$campo] ?? '—' }}
+                                                            @endif
+                                                        </td>
+                                                    @endforeach
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <p style="margin-top: 12px; color: #64748b; font-size: 12px;">
+                                    Esta vista previa no registra pagos.
+                                    Los registros se conciliarán únicamente
+                                    al confirmar y guardar.
+                                </p>
+
+                            @endif
+
+                        @else
+
+                            <h3 style="font-size: 16px; font-weight: 700;">
+                                Resultado de la importación
+                            </h3>
+
+                            <div
+                                class="pagos-summary-grid"
+                                style="margin: 15px 0;"
+                            >
+                                @foreach([
+                                    'cantidad_registros' => 'Registros leídos',
+                                    'procesados' => 'Procesados',
+                                    'duplicados' => 'Duplicados',
+                                    'omitidos' => 'Omitidos',
+                                    'total_recibido' => 'Total recibido',
+                                    'total_aplicado' => 'Total aplicado',
+                                    'saldo_favor_generado' => 'Saldo a favor generado'
+                                ] as $campo => $etiqueta)
+
+                                    <div class="pagos-summary-item">
+                                        <div>
+                                            <span>{{ $etiqueta }}</span>
+
+                                            <strong>
+                                                @if(in_array($campo, [
+                                                    'total_recibido',
+                                                    'total_aplicado',
+                                                    'saldo_favor_generado'
+                                                ]))
+                                                    ${{ number_format($resultadoImportacionBancaria[$campo] ?? 0, 2, ',', '.') }}
+                                                @else
+                                                    {{ $resultadoImportacionBancaria[$campo] ?? 0 }}
+                                                @endif
+                                            </strong>
+                                        </div>
+                                    </div>
+
+                                @endforeach
+                            </div>
+
+                        @endif
+
+                        @php
+                            $inconsistenciasBancarias =
+                                $importacionBancariaFinalizada
+                                ? ($resultadoImportacionBancaria['inconsistencias'] ?? [])
+                                : ($vistaPreviaBancaria['inconsistencias'] ?? []);
+                        @endphp
+
+                        @if(!empty($inconsistenciasBancarias))
+
+                            <h3
+                                style="margin: 18px 0 8px; color: #b45309; font-size: 14px; font-weight: 700;"
+                            >
+                                Registros con inconsistencias
+                            </h3>
+
+                            <div style="overflow: auto; max-height: 260px;">
+                                <table
+                                    style="width: 100%; border-collapse: collapse; font-size: 12px;"
+                                >
+                                    <thead style="background: #fff7ed;">
+                                        <tr>
+                                            <th style="padding: 8px;">Fila</th>
+                                            <th style="padding: 8px;">NoPago</th>
+                                            <th style="padding: 8px; text-align: left;">
+                                                Motivo
+                                            </th>
+                                        </tr>
+                                    </thead>
+
+                                    <tbody>
+                                        @foreach($inconsistenciasBancarias as $inconsistencia)
+                                            <tr style="border-bottom: 1px solid #e2e8f0;">
+                                                <td style="padding: 8px; text-align: center;">
+                                                    {{ $inconsistencia['fila'] ?? '—' }}
+                                                </td>
+
+                                                <td style="padding: 8px; text-align: center;">
+                                                    {{ $inconsistencia['no_pago'] ?? '—' }}
+                                                </td>
+
+                                                <td style="padding: 8px;">
+                                                    {{ $inconsistencia['motivo'] }}
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+
+                        @endif
+
+                        <div
+                            wire:loading
+                            wire:target="confirmarImportacionBancaria"
+                            style="margin-top: 15px; color: #2563eb; font-weight: 700;"
+                        >
+                            Procesando pagos bancarios.
+                            Por favor, no cierre esta ventana.
+                        </div>
+
+                    </div>
+
+                    <div class="pagos-slideover-footer">
+
+                        <button
+                            type="button"
+                            class="pagos-slideover-footer-button"
+                            wire:click="cerrarModalImportacionBancaria"
+                            wire:loading.attr="disabled"
+                            wire:target="confirmarImportacionBancaria,previsualizarImportacionBancaria"
+                        >
+                            {{ $importacionBancariaFinalizada ? 'Cerrar' : 'Cancelar' }}
+                        </button>
+
+                        @if(
+                            !$importacionBancariaFinalizada
+                            && !empty($vistaPreviaBancaria['registros'])
+                        )
+                            <button
+                                type="button"
+                                class="pagos-slideover-footer-button pagos-slideover-footer-button-primary"
+                                wire:click="confirmarImportacionBancaria"
+                                wire:loading.attr="disabled"
+                                wire:target="confirmarImportacionBancaria,previsualizarImportacionBancaria,archivoImportacionBancaria"
+                            >
+                                <x-heroicon-o-check-circle />
+
+                                Confirmar y guardar
+                            </button>
+                        @endif
+
+                    </div>
+
+                </div>
+
+            </div>
+        @endif
+
+
+
 
 
 

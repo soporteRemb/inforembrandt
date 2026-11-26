@@ -12,6 +12,7 @@ class PrepararFirmantesService
     {
         $guardian = $student->guardians()
             ->wherePivot('tipo', 'acudiente')
+            ->wherePivot('estado', 'activo')
             ->where(function ($query) {
                 $query
                     ->whereNull('guardians.estado')

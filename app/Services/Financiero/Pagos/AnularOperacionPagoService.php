@@ -6,6 +6,7 @@ use App\Models\MovimientoSaldoFavor;
 use App\Models\OperacionPago;
 use App\Models\ReciboPago;
 use App\Models\SaldoFavorEstudiante;
+use App\Services\Financiero\Pagos\Bancos\RevertirConciliacionBancoService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -224,6 +225,15 @@ class AnularOperacionPagoService
                 'motivo_anulacion' =>
                     $this->normalizarMotivo($motivo),
             ]);
+
+            /*
+            |--------------------------------------------------------------------------
+            | Revertir conciliación bancaria cuando corresponda
+            |--------------------------------------------------------------------------
+            */
+
+            app(RevertirConciliacionBancoService::class)
+                ->revertir($operacion);
 
             $primerRecibo = $recibos->first();
 

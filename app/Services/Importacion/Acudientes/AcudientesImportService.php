@@ -4,6 +4,7 @@ namespace App\Services\Importacion\Acudientes;
 
 use App\Models\Guardian;
 use App\Models\Student;
+use App\Services\Estudiantes\IndependenciaAcudientesService;
 use App\Services\Importacion\BaseImportService;
 use App\Services\Importacion\Contracts\ImportadorInterface;
 use App\Services\Importacion\DTO\ResultadoImportacion;
@@ -17,6 +18,8 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
         array $opciones = []
     ): ResultadoImportacion {
         $resultado = $this->nuevoResultado();
+
+        $independencia = app(IndependenciaAcudientesService::class);
 
         $sedeId = (int) ($opciones['sede_id'] ?? 0);
         $periodoLectivoId = (int) (
@@ -155,6 +158,8 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                     ],
                 ];
 
+                $acudienteImportado = null;
+
                 foreach ($bloques as $tipo => $configuracion) {
                     [
                         $colNombre,
@@ -271,6 +276,8 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                     |--------------------------------------------------------------------------
                     */
 
+                    $deudorDesdeAcudiente = false;
+
                     if (
                         $nombre === ''
                         && $documento === ''
@@ -278,7 +285,22 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                         && $correo === ''
                         && $direccion === ''
                     ) {
-                        continue;
+                        if (
+                            $tipo === 'deudor_economico'
+                            && $acudienteImportado !== null
+                        ) {
+                            $deudorDesdeAcudiente = true;
+
+                            $nombre = (string) $acudienteImportado->nombre;
+                            $documento = (string) $acudienteImportado->documento;
+                            $telefono = (string) $acudienteImportado->telefono;
+                            $correo = (string) $acudienteImportado->correo;
+                            $direccion = (string) $acudienteImportado->direccion;
+                            $tipoDocumentoExcel = (string) $acudienteImportado->tipo_documento;
+                            $lugarTrabajo = (string) $acudienteImportado->lugar_trabajo;
+                        } else {
+                            continue;
+                        }
                     }
 
                     if ($nombre === '') {
@@ -315,9 +337,113 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                             );
                     }
 
-                    $guardianExistente = Guardian::query()
-                        ->where('documento', $documento)
-                        ->first();
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Buscar el registro correspondiente al estudiante y tipo
+                    |--------------------------------------------------------------------------
+                    */
+
+                    $relaciones = DB::table('guardian_student')
+                        ->where('student_id', $student->id)
+                        ->where('tipo', $tipo)
+                        ->where('estado', 'activo')
+                        ->lockForUpdate()
+                        ->get();
+
+                    if ($relaciones->count() > 1) {
+                        $resultado->omitidos++;
+
+                        $resultado->agregarAdvertencia(
+                            "Fila {$fila}: estudiante {$documentoEstudiante}. "
+                            . "Existen múltiples relaciones activas para {$tipo}."
+                        );
+
+                        continue;
+                    }
+
+                    $relacionActual = $relaciones->first();
+
+                    $guardianExistente = $relacionActual
+                        ? Guardian::query()
+                            ->lockForUpdate()
+                            ->findOrFail($relacionActual->guardian_id)
+                        : null;
+
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Compatibilidad con registros antiguos
+                    |--------------------------------------------------------------------------
+                    */
+
+                    if (!$guardianExistente) {
+                        $guardianExistente = Guardian::query()
+                            ->where('student_id', $student->id)
+                            ->where('tipo', $tipo)
+                            ->whereDoesntHave('students', function ($query) use ($tipo) {
+                                $query->where('guardian_student.tipo', $tipo)
+                                    ->where('guardian_student.estado', 'inactivo');
+                            })
+                            ->where(function ($query) {
+                                $query
+                                    ->whereNull('estado')
+                                    ->orWhere('estado', 'activo');
+                            })
+                            ->lockForUpdate()
+                            ->first();
+                    }
+
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Conservar el deudor económico existente
+                    |--------------------------------------------------------------------------
+                    */
+
+                    $permiteActualizarDeudor =
+                        $esArchivoPreMatricula
+                        && filled($student->promocionado_desde_student_id)
+                        && ! $deudorDesdeAcudiente
+                        && filled($documento)
+                        && ! str_starts_with(strtoupper($documento), 'TEMP-');
+
+                    if (
+                        $tipo === 'deudor_economico'
+                        && $guardianExistente
+                        && ! $permiteActualizarDeudor
+                    ) {
+                        $documentoActual = trim(
+                            (string) $guardianExistente->documento
+                        );
+
+                        $documentoNuevo = trim((string) $documento);
+
+                        if (
+                            $documentoActual !== $documentoNuevo
+                            || $documentoActual === ''
+                            || $documentoNuevo === ''
+                            || str_starts_with(strtoupper($documentoActual), 'TEMP-')
+                            || str_starts_with(strtoupper($documentoNuevo), 'TEMP-')
+                        ) {
+                            $resultado->omitidos++;
+
+                            $resultado->agregarAdvertencia(
+                                "Fila {$fila}: estudiante {$documentoEstudiante}. "
+                                . "Se conserva el deudor económico existente "
+                                . "({$guardianExistente->nombre}, documento {$documentoActual}), "
+                                . "porque el documento de origen ({$documentoNuevo}) "
+                                . "es diferente o no permite confirmar su identidad."
+                            );
+
+                            continue;
+                        }
+                    }
+
+                    $cambioIdentidad =
+                        $guardianExistente
+                        && trim((string) $guardianExistente->documento)
+                            !== trim((string) $documento);
+
+                    $reemplazoDesdePreMatricula =
+                        $esArchivoPreMatricula && $cambioIdentidad;
 
                     $tipoDocumento =
                         $tipoDocumentoExcel !== ''
@@ -325,7 +451,9 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                                 $tipoDocumentoExcel
                             )
                             : (
-                                $guardianExistente?->tipo_documento
+                                ($reemplazoDesdePreMatricula
+                                    ? null
+                                    : $guardianExistente?->tipo_documento)
                                 ?: 'CC'
                             );
 
@@ -339,13 +467,8 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                         /*
                         | Compatibilidad temporal con la estructura anterior.
                         */
-                        'student_id' =>
-                            $guardianExistente?->student_id
-                            ?? $student->id,
-
-                        'tipo' =>
-                            $guardianExistente?->tipo
-                            ?? $tipo,
+                        'student_id' => $student->id,
+                        'tipo' => $tipo,
 
                         'nombre' => $nombre,
                         'tipo_documento' => $tipoDocumento,
@@ -371,8 +494,9 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                             $lugarTrabajo !== ''
                                 ? $lugarTrabajo
                                 : (
-                                    $guardianExistente?->lugar_trabajo
-                                    ?: null
+                                    $reemplazoDesdePreMatricula
+                                        ? null
+                                        : ($guardianExistente?->lugar_trabajo ?: null)
                                 );
                     }
 
@@ -390,49 +514,130 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                             $parentesco !== ''
                                 ? $parentesco
                                 : (
-                                    $guardianExistente?->parentesco
-                                    ?: $this->parentescoPredeterminado(
-                                        $tipo
-                                    )
+                                    ($reemplazoDesdePreMatricula
+                                        ? null
+                                        : $guardianExistente?->parentesco)
+                                    ?: $this->parentescoPredeterminado($tipo)
                                 );
                     }
 
-                    $guardian = Guardian::updateOrCreate(
-                        [
-                            'documento' => $documento,
-                        ],
-                        $datosGuardian
-                    );
-
                     /*
                     |--------------------------------------------------------------------------
-                    | Relación Guardian - Student
+                    | Crear o actualizar un registro independiente
                     |--------------------------------------------------------------------------
                     */
 
-                    $relacionExiste = DB::table(
-                        'guardian_student'
-                    )
-                        ->where(
-                            'guardian_id',
-                            $guardian->id
-                        )
-                        ->where(
-                            'student_id',
-                            $student->id
-                        )
-                        ->where('tipo', $tipo)
-                        ->exists();
+                    $guardian = $guardianExistente;
 
-                    DB::table('guardian_student')
-                        ->updateOrInsert(
+                    if (
+                        $guardian
+                        && $independencia->requiereCopiaIndependiente(
+                            $guardian,
+                            $student,
+                            $tipo
+                        )
+                    ) {
+                        $guardian = $independencia->crearCopiaIndependiente(
+                            $guardian,
+                            $student,
+                            $tipo
+                        );
+                    }
+
+                    if (!$guardian) {
+                        $guardian = new Guardian();
+                    }
+
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Conservar la cuenta de acceso
+                    |--------------------------------------------------------------------------
+                    */
+
+                    if (
+                        $guardianExistente
+                        && trim((string) $guardianExistente->documento) === $documento
+                    ) {
+                        $datosGuardian['user_id'] = $guardianExistente->user_id;
+                    } else {
+                        $datosGuardian['user_id'] = null;
+                    }
+
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Recuperar una cuenta existente de la misma persona
+                    |--------------------------------------------------------------------------
+                    */
+
+                    if (
+                        (!$guardianExistente || $reemplazoDesdePreMatricula)
+                        && !$datosGuardian['user_id']
+                        && $documento !== ''
+                        && !str_starts_with(strtoupper($documento), 'TEMP-')
+                    ) {
+                        $usuariosAsociados = Guardian::query()
+                            ->where('documento', $documento)
+                            ->whereNotNull('user_id')
+                            ->pluck('user_id')
+                            ->unique()
+                            ->values();
+
+                        if ($usuariosAsociados->count() === 1) {
+                            $datosGuardian['user_id'] = $usuariosAsociados->first();
+                        } elseif ($usuariosAsociados->count() > 1) {
+                            $resultado->agregarAdvertencia(
+                                "Fila {$fila}: estudiante {$documentoEstudiante}. "
+                                . "El documento {$documento} tiene varias cuentas "
+                                . "de acceso asociadas. No se asignó automáticamente "
+                                . "una cuenta al registro de {$tipo}."
+                            );
+                        }
+                    }
+
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Guardar los datos del acudiente
+                    |--------------------------------------------------------------------------
+                    */
+
+                    $guardian->fill(array_merge($datosGuardian, [
+                        'student_id' => $student->id,
+                        'tipo' => $tipo,
+                        'documento' => $documento,
+                        'estado' => 'activo',
+                    ]));
+
+                    $guardian->save();
+
+                    if ($tipo === 'acudiente') {
+                        $acudienteImportado = $guardian;
+                    }
+
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Mantener la relación independiente por estudiante y tipo
+                    |--------------------------------------------------------------------------
+                    */
+
+                    if ($relacionActual) {
+                        if (
+                            (int) $relacionActual->guardian_id
+                            !== (int) $guardian->id
+                        ) {
+                            DB::table('guardian_student')
+                                ->where('id', $relacionActual->id)
+                                ->update([
+                                    'guardian_id' => $guardian->id,
+                                    'updated_at' => now(),
+                                ]);
+                        }
+
+                        $resultado->actualizados++;
+                    } else {
+                        DB::table('guardian_student')->updateOrInsert(
                             [
-                                'guardian_id' =>
-                                    $guardian->id,
-
-                                'student_id' =>
-                                    $student->id,
-
+                                'guardian_id' => $guardian->id,
+                                'student_id' => $student->id,
                                 'tipo' => $tipo,
                             ],
                             [
@@ -442,9 +647,6 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                             ]
                         );
 
-                    if ($relacionExiste) {
-                        $resultado->actualizados++;
-                    } else {
                         $resultado->creados++;
                     }
                 }
@@ -464,6 +666,7 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
             return $resultado;
         }
     }
+
 
     /*
     |--------------------------------------------------------------------------

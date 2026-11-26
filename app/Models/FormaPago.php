@@ -13,6 +13,7 @@ class FormaPago extends Model
         'nombre',
         'requiere_referencia',
         'requiere_fecha_consignacion',
+        'aplica_comision_bancaria',
         'orden',
         'activo',
     ];
@@ -20,6 +21,7 @@ class FormaPago extends Model
     protected $casts = [
         'requiere_referencia' => 'boolean',
         'requiere_fecha_consignacion' => 'boolean',
+        'aplica_comision_bancaria' => 'boolean',
         'orden' => 'integer',
         'activo' => 'boolean',
     ];

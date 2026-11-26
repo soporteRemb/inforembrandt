@@ -384,6 +384,43 @@ class CostosEstudianteController extends Controller
             fn (array $pago) => (float) ($pago['valor_pagado'] ?? 0)
         );
 
+        // Separar visualmente los excedentes generados en los pagos.
+        $pagosRealizados = $pagosRealizados
+            ->flatMap(function (array $pago) {
+                $valorRecibido = (float) ($pago['valor_pagado'] ?? 0);
+                $saldoFavor = (float) ($pago['saldo_favor_generado'] ?? 0);
+
+                if ($saldoFavor <= 0) {
+                    return [$pago];
+                }
+
+                $valorConcepto = max(
+                    0,
+                    round($valorRecibido - $saldoFavor, 2)
+                );
+
+                $filas = [];
+
+                if ($valorConcepto > 0) {
+                    $pagoConcepto = $pago;
+                    $pagoConcepto['valor_pagado'] = $valorConcepto;
+                    $pagoConcepto['saldo_favor_generado'] = 0;
+
+                    $filas[] = $pagoConcepto;
+                }
+
+                $pagoSaldoFavor = $pago;
+                $pagoSaldoFavor['concepto'] = 'Saldo a favor generado';
+                $pagoSaldoFavor['mes'] = '';
+                $pagoSaldoFavor['valor_pagado'] = $saldoFavor;
+                $pagoSaldoFavor['es_saldo_favor_visual'] = true;
+
+                $filas[] = $pagoSaldoFavor;
+
+                return $filas;
+            })
+            ->values();
+
         $totalPensionesVisible = $totalPensiones;
         $totalOtrosCostosVisible = $totalOtrosCostos;
 

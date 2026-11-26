@@ -41,7 +41,11 @@ class StudentPdfController extends Controller
         // Marcar como generado
         $student->documentos()->updateOrCreate(
             ['tipo' => 'pre_matricula'],
-            ['generado_at' => now(), 'generado_por' => $revisor]
+            [
+                'student_codigo' => $student->codigo,
+                'generado_at'    => now(),
+                'generado_por'   => $revisor,
+            ]
         );
 
         $historial = $this->getHistorial($student);
@@ -62,7 +66,11 @@ class StudentPdfController extends Controller
         // Marcar como generado
         $student->documentos()->updateOrCreate(
             ['tipo' => 'hoja_matricula'],
-            ['generado_at' => now(), 'generado_por' => $revisor]
+            [
+                'student_codigo' => $student->codigo,
+                'generado_at'    => now(),
+                'generado_por'   => $revisor,
+            ]
         );
         $logoPath = public_path('images/logo.png');
         $logoB64  = file_exists($logoPath)
@@ -269,9 +277,10 @@ class StudentPdfController extends Controller
         }
 
         $student->documentos()->create([
-            'tipo'         => $tipo,
-            'generado_at'  => now(),
-            'generado_por' => Auth::user()->name ?? 'Administrador',
+            'student_codigo' => $student->codigo,
+            'tipo'           => $tipo,
+            'generado_at'    => now(),
+            'generado_por'   => Auth::user()->name ?? 'Administrador',
         ]);
 
         return response()->json(['ok' => true, 'estado' => 'marcado', 'quien' => Auth::user()->name, 'cuando' => now()->format('d/m/Y H:i')]);

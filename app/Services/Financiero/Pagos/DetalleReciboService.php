@@ -4,6 +4,7 @@ namespace App\Services\Financiero\Pagos;
 
 use App\Models\OperacionPago;
 use App\Models\ReciboPago;
+use App\Models\PagoBancario;
 
 use App\Services\Financiero\Pagos\ImpresionReciboService;
 use App\Services\Institucion\InstitucionService;
@@ -53,6 +54,10 @@ class DetalleReciboService
                 'No se encontró el recibo solicitado.'
             );
         }
+
+        $pagoBancario = PagoBancario::query()
+            ->where('operacion_pago_id', $operacion->id)
+            ->first();
 
         $recibos = $operacion->recibos;
 
@@ -122,6 +127,11 @@ class DetalleReciboService
 
                     'forma_pago' => $formaPago?->formaPago?->nombre
                         ?? 'Sin definir',
+                    'porcentaje_comision' =>
+                        (float) ($formaPago?->porcentaje_comision ?? 0),
+
+                    'valor_comision' =>
+                        (float) ($formaPago?->valor_comision ?? 0),
 
                     'numero_referencia' =>
                         $formaPago?->numero_referencia,
@@ -176,6 +186,10 @@ class DetalleReciboService
 
 
 
+        $totalComisionBancaria = round(
+            collect($lineas)->sum('valor_comision'),
+            2
+        );
         $valorObligaciones = round(
             collect($lineas)->sum(
                 fn (array $linea) =>
@@ -283,6 +297,13 @@ class DetalleReciboService
 
             'total_recibido' =>
                 (float) $operacion->total_recibido,
+            'total_comision_bancaria' => $totalComisionBancaria,
+
+            'total_recibo_con_comision' => round(
+                (float) $operacion->total_recibido
+                    + $totalComisionBancaria,
+                2
+            ),
 
             'saldo_favor_generado' => round(
                 (float) $recibos->sum(
@@ -293,6 +314,18 @@ class DetalleReciboService
             ),
 
             'lineas' => $lineas,
+
+            'pago_bancario' => $pagoBancario ? [
+                'id_banco' => $pagoBancario->id_banco,
+                'no_pago' => $pagoBancario->no_pago,
+                'fecha' => $pagoBancario->fecha?->format('d/m/Y H:i:s'),
+                'total' => $pagoBancario->total,
+                'id_cliente' => $pagoBancario->id_cliente,
+                'nombre_cliente' => $pagoBancario->nombre_cliente,
+                'apellido_cliente' => $pagoBancario->apellido_cliente,
+                'campo1' => $pagoBancario->campo1,
+                'campo2' => $pagoBancario->campo2,
+            ] : null,
 
             'impresion' => $estadoImpresion,
         ];

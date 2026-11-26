@@ -545,7 +545,7 @@
 
             <div class="id-card-header">
                 <h2>Acudientes</h2>
-                <p>Importa acudiente, padre, madre y deudor económico, relacionándolos con el estudiante sin duplicar personas por documento.</p>
+                <p>Importa acudiente, padre, madre y deudor económico</p>
             </div>
 
             <div class="id-card-body">
@@ -655,7 +655,40 @@
                             <span>Inconsistencias</span>
                             <strong>{{ $resultadoAcudientes['totalErrores'] }}</strong>
                         </div>
+                        <div class="id-summary-card">
+                            <span>Omitidos</span>
+                            <strong>{{ $resultadoAcudientes['omitidos'] ?? 0 }}</strong>
+                        </div>
+
+                        <div class="id-summary-card">
+                            <span>Advertencias</span>
+                            <strong style="color: {{ ($resultadoAcudientes['totalAdvertencias'] ?? 0) > 0 ? '#d97706' : '#991b1b' }};">
+                                {{ $resultadoAcudientes['totalAdvertencias'] ?? 0 }}
+                            </strong>
+                        </div>
                     </div>
+                    @if(!empty($resultadoAcudientes['advertencias']))
+                        <details
+                            style="margin-top: 16px; border: 1px solid #fcd34d; background: #fffbeb; border-radius: 12px; padding: 14px;"
+                        >
+                            <summary
+                                style="cursor: pointer; font-size: 13px; font-weight: 700; color: #92400e;"
+                            >
+                                Ver advertencias de importación
+                                ({{ $resultadoAcudientes['totalAdvertencias'] ?? 0 }})
+                            </summary>
+
+                            <div style="margin-top: 10px; max-height: 300px; overflow-y: auto;">
+                                @foreach($resultadoAcudientes['advertencias'] as $advertencia)
+                                    <div class="id-error-item">
+                                        <x-heroicon-o-exclamation-triangle class="w-5 h-5" />
+
+                                        <span>{{ $advertencia }}</span>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </details>
+                    @endif
                 @endif
 
             </div>
@@ -701,6 +734,249 @@
         @endif
 
 
+
+
+        @if(blank($buscarImportador) || str_contains(mb_strtolower('saldos anteriores saldo anterior cartera deudas morosos costos'), mb_strtolower($buscarImportador)))
+
+            <div class="id-card">
+
+                <div class="id-card-header">
+                    <h2>Saldos anteriores</h2>
+                    <p>Importa y actualiza el saldo anterior de los estudiantes desde Excel, sin realizar causaciones y respetando las obligaciones con pagos confirmados.</p>
+                </div>
+
+                <div class="id-card-body">
+
+                    <div class="id-grid">
+
+                        <div>
+                            <label class="id-label">Sede</label>
+
+                            <x-filament::input.wrapper>
+                                <x-filament::input.select wire:model.live="sedeId">
+                                    <option value="">Seleccione una sede</option>
+
+                                    @foreach($this->sedes as $id => $nombre)
+                                        <option value="{{ $id }}">{{ $nombre }}</option>
+                                    @endforeach
+
+                                </x-filament::input.select>
+                            </x-filament::input.wrapper>
+                        </div>
+
+                        <div>
+                            <label class="id-label">Periodo lectivo</label>
+
+                            <x-filament::input.wrapper>
+                                <x-filament::input.select wire:model.live="periodoLectivoId">
+                                    <option value="">Seleccione un periodo</option>
+
+                                    @foreach($this->periodos as $id => $nombre)
+                                        <option value="{{ $id }}">{{ $nombre }}</option>
+                                    @endforeach
+
+                                </x-filament::input.select>
+                            </x-filament::input.wrapper>
+                        </div>
+
+                    </div>
+
+                    <label
+                        class="id-upload-box"
+                        x-data
+                        x-on:dragover.prevent="$el.classList.add('id-upload-box-active')"
+                        x-on:dragleave.prevent="$el.classList.remove('id-upload-box-active')"
+                        x-on:drop.prevent="
+                            $el.classList.remove('id-upload-box-active');
+                            const file = $event.dataTransfer.files[0];
+                            if (file) {
+                                $wire.upload('archivoSaldosAnteriores', file);
+                            }
+                        "
+                    >
+                        <input
+                            type="file"
+                            wire:model="archivoSaldosAnteriores"
+                            accept=".xlsx,.xls"
+                            class="id-file-hidden"
+                        >
+
+                        <div class="id-upload-icon">
+                            <x-heroicon-o-document-arrow-up class="w-5 h-5" />
+                        </div>
+
+                        <div>
+                            <strong>Seleccionar archivo Excel de saldos anteriores</strong>
+                            <span>Formatos permitidos: .xlsx, .xls</span>
+                        </div>
+
+                    </label>
+
+                    @error('archivoSaldosAnteriores')
+                        <div style="margin-top: 8px; color: #b91c1c; font-size: 13px;">
+                            {{ $message }}
+                        </div>
+                    @enderror
+
+                    @if($archivoSaldosAnteriores)
+                        <div class="id-file-selected">
+                            <x-heroicon-o-check-circle class="w-5 h-5" />
+                            <span>{{ $archivoSaldosAnteriores->getClientOriginalName() }}</span>
+                        </div>
+                    @endif
+
+                    <div wire:loading wire:target="archivoSaldosAnteriores" class="id-uploading">
+                        <x-heroicon-o-arrow-path class="w-4 h-4 id-spin" />
+                        <span>Subiendo archivo...</span>
+                    </div>
+
+                    <div wire:loading wire:target="importarSaldosAnteriores" class="id-import-progress">
+
+                        <div class="id-import-progress-info">
+                            <span>Procesando archivo Excel...</span>
+                            <small>Esto puede tardar unos segundos.</small>
+                        </div>
+
+                        <div class="id-progress-bar">
+                            <div class="id-progress-bar-fill"></div>
+                        </div>
+
+                    </div>
+
+                    <div style="margin-top: 12px;" class="id-help">
+                        Se utilizarán las columnas A (Código), B (Identificación)
+                        y F (Saldo), a partir de la fila 5.
+                        Los estudiantes que no aparezcan en el archivo no serán modificados.
+                    </div>
+
+                    @if($resultadoSaldosAnteriores)
+
+                        <div class="id-summary">
+
+                            <div class="id-summary-card">
+                                <span>Última importación</span>
+                                <strong>{{ $resultadoSaldosAnteriores['fecha'] }}</strong>
+                            </div>
+
+                            <div class="id-summary-card">
+                                <span>Filas leídas</span>
+                                <strong>{{ $resultadoSaldosAnteriores['filasLeidas'] }}</strong>
+                            </div>
+
+                            <div class="id-summary-card">
+                                <span>Asignados</span>
+                                <strong>{{ $resultadoSaldosAnteriores['creados'] }}</strong>
+                            </div>
+
+                            <div class="id-summary-card">
+                                <span>Actualizados</span>
+                                <strong>{{ $resultadoSaldosAnteriores['actualizados'] }}</strong>
+                            </div>
+
+                            <div class="id-summary-card">
+                                <span>Omitidos</span>
+                                <strong>{{ $resultadoSaldosAnteriores['omitidos'] }}</strong>
+                            </div>
+
+                            <div class="id-summary-card">
+                                <span>Inconsistencias</span>
+                                <strong>{{ $resultadoSaldosAnteriores['totalErrores'] }}</strong>
+                            </div>
+
+                            <div class="id-summary-card">
+                                <span>Advertencias</span>
+
+                                <strong style="color: {{ ($resultadoSaldosAnteriores['totalAdvertencias'] ?? 0) > 0 ? '#d97706' : '#991b1b' }};">
+                                    {{ $resultadoSaldosAnteriores['totalAdvertencias'] ?? 0 }}
+                                </strong>
+                            </div>
+
+                        </div>
+
+                        @if(!empty($resultadoSaldosAnteriores['advertencias']))
+
+                            <details
+                                style="margin-top: 16px; border: 1px solid #fcd34d; background: #fffbeb; border-radius: 12px; padding: 14px;"
+                            >
+
+                                <summary
+                                    style="cursor: pointer; font-size: 13px; font-weight: 700; color: #92400e;"
+                                >
+                                    Ver advertencias de importación
+                                    ({{ $resultadoSaldosAnteriores['totalAdvertencias'] ?? 0 }})
+                                </summary>
+
+                                <div style="margin-top: 10px; max-height: 300px; overflow-y: auto;">
+
+                                    @foreach($resultadoSaldosAnteriores['advertencias'] as $advertencia)
+
+                                        <div class="id-error-item">
+                                            <x-heroicon-o-exclamation-triangle class="w-5 h-5" />
+                                            <span>{{ $advertencia }}</span>
+                                        </div>
+
+                                    @endforeach
+
+                                </div>
+
+                            </details>
+
+                        @endif
+
+                    @endif
+
+                </div>
+
+                <div class="id-card-footer">
+
+                    <div style="display:flex; gap:10px;">
+
+                        @if(count($erroresSaldosAnteriores) > 0)
+
+                            <button
+                                type="button"
+                                wire:click="$set('mostrarModalErroresSaldosAnteriores', true)"
+                                class="id-btn-light"
+                            >
+                                Ver inconsistencias
+                            </button>
+
+                        @endif
+
+                        <button
+                            type="button"
+                            wire:click="importarSaldosAnteriores"
+                            wire:loading.attr="disabled"
+                            wire:target="importarSaldosAnteriores,archivoSaldosAnteriores"
+                            class="id-btn-primary"
+                            @disabled(! $sedeId || ! $periodoLectivoId || ! $archivoSaldosAnteriores)
+                        >
+
+                            <span wire:loading.remove wire:target="importarSaldosAnteriores">
+                                Importar saldos anteriores
+                            </span>
+
+                            <span wire:loading wire:target="importarSaldosAnteriores">
+                                Procesando...
+                            </span>
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            @php($historial = $this->historialImportacion('saldos_anteriores'))
+
+            @if($historial)
+                <small class="id-last-import">
+                    Última importación: {{ $historial['fecha'] }}
+                </small>
+            @endif
+
+        @endif
 
 
 
@@ -1867,6 +2143,66 @@
 
             </div>
         </div>
+    @endif
+
+
+
+
+
+
+
+
+
+
+    @if($mostrarModalErroresSaldosAnteriores)
+
+        <div class="id-modal-backdrop">
+
+            <div class="id-modal">
+
+                <div class="id-modal-header">
+
+                    <h3>Inconsistencias de importación de saldos anteriores</h3>
+
+                    <button
+                        type="button"
+                        wire:click="$set('mostrarModalErroresSaldosAnteriores', false)"
+                        class="id-modal-close"
+                    >
+                        &times;
+                    </button>
+
+                </div>
+
+                <div class="id-modal-body">
+
+                    @foreach($erroresSaldosAnteriores as $error)
+
+                        <div class="id-error-item">
+                            <x-heroicon-o-exclamation-triangle class="w-5 h-5" />
+                            <span>{{ $error }}</span>
+                        </div>
+
+                    @endforeach
+
+                </div>
+
+                <div class="id-modal-footer">
+
+                    <button
+                        type="button"
+                        wire:click="$set('mostrarModalErroresSaldosAnteriores', false)"
+                        class="id-btn-light"
+                    >
+                        Cerrar
+                    </button>
+
+                </div>
+
+            </div>
+
+        </div>
+
     @endif
 
 

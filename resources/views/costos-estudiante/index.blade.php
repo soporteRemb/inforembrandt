@@ -1123,7 +1123,9 @@
                                             {{ $pago['numero_recibo'] ?? '-' }}
                                         </td>
 
-                                        <td>
+                                        <td @if(!empty($pago['es_saldo_favor_visual']))
+                                            style="color:#047857; font-weight:600;"
+                                        @endif>
                                             {{ $pago['concepto'] ?? 'Concepto de pago' }}
 
                                             @if(!empty($pago['mes']))
@@ -1131,7 +1133,9 @@
                                             @endif
                                         </td>
 
-                                        <td>
+                                        <td @if(!empty($pago['es_saldo_favor_visual']))
+                                            style="color:#047857; font-weight:600;"
+                                        @endif>
                                             ${{
                                                 number_format(
                                                     (float) ($pago['valor_pagado'] ?? 0),

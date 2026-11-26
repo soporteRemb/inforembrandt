@@ -18,6 +18,11 @@ class CopiarDocumentosEstudiantePreMatriculaService
     ): array {
         $documentos = $student
             ->archivosDocumentos()
+            ->whereNotIn('tipo_documento', [
+                'matricula_electronica',
+                'hoja_matricula',
+                'pre_matricula',
+            ])
             ->orderBy('id')
             ->get();
 

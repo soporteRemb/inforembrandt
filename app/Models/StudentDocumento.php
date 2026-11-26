@@ -9,6 +9,7 @@ class StudentDocumento extends Model
     protected $table = 'student_documentos';
 
     protected $fillable = [
+        'student_id',
         'student_codigo',
         'tipo',
         'generado_at',
@@ -23,8 +24,8 @@ class StudentDocumento extends Model
     {
         return $this->belongsTo(
             Student::class,
-            'student_codigo',
-            'codigo'
+            'student_id',
+            'id'
         );
     }
 

@@ -8,7 +8,6 @@ use App\Models\PensumAcademico;
 use App\Models\PeriodoAcademico;
 use App\Models\RangoDesempenoNota;
 use App\Models\Student;
-use App\Models\Guardian;
 
 use App\Traits\HasPagePermissions;
 
@@ -20,6 +19,7 @@ use Filament\Pages\Page;
 
 
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
 
 class BoletinesAcudientes extends Page
 {
@@ -95,13 +95,55 @@ class BoletinesAcudientes extends Page
         $this->cargarDesempenoAcademico();
     }
 
+    private function obtenerEstudiantesPermitidos(): array
+    {
+        $userId = auth()->id();
+
+        if (! $userId) {
+            return [];
+        }
+
+        // Relaciones actuales.
+        $porRelacion = DB::table('guardians as guardian')
+            ->join(
+                'guardian_student as relacion',
+                'relacion.guardian_id',
+                '=',
+                'guardian.id'
+            )
+            ->where('guardian.user_id', $userId)
+            ->where('guardian.estado', 'activo')
+            ->where('relacion.estado', 'activo')
+            ->pluck('relacion.student_id');
+
+        // Compatibilidad con registros históricos sin relación intermedia.
+        $porRelacionDirecta = DB::table('guardians as guardian')
+            ->where('guardian.user_id', $userId)
+            ->where('guardian.estado', 'activo')
+            ->whereNotNull('guardian.student_id')
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')
+                    ->from('guardian_student as relacion')
+                    ->whereColumn(
+                        'relacion.guardian_id',
+                        'guardian.id'
+                    );
+            })
+            ->pluck('guardian.student_id');
+
+        return $porRelacion
+            ->merge($porRelacionDirecta)
+            ->map(fn ($id) => (int) $id)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     private function cargarEstudiantesAcudiente(): void
     {
         $students = Student::query()
-            ->whereHas('guardians', function ($query) {
-                $query->where('user_id', auth()->id())
-                    ->where('guardians.estado', 'activo');
-            })
+            ->whereIn('id', $this->obtenerEstudiantesPermitidos())
             ->where('estado', 'activo')
             ->with('course')
             ->orderBy('primer_apellido')
@@ -132,10 +174,7 @@ class BoletinesAcudientes extends Page
         $this->student = Student::query()
             ->where('id', $this->studentId)
             ->where('estado', 'activo')
-            ->whereHas('guardians', function ($query) {
-                $query->where('user_id', auth()->id())
-                    ->where('guardians.estado', 'activo');
-            })
+            ->whereIn('id', $this->obtenerEstudiantesPermitidos())
             ->with(['course', 'periodoLectivo'])
             ->first();
 
@@ -348,10 +387,10 @@ class BoletinesAcudientes extends Page
             return;
         }
 
-        $tieneAcceso = Guardian::query()
-            ->where('user_id', auth()->id())
-            ->where('student_id', $this->studentId)
+        $tieneAcceso = Student::query()
+            ->where('id', $this->studentId)
             ->where('estado', 'activo')
+            ->whereIn('id', $this->obtenerEstudiantesPermitidos())
             ->exists();
 
         if (! $tieneAcceso) {

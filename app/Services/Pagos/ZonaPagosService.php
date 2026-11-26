@@ -108,6 +108,7 @@ class ZonaPagosService
                     'pendiente',
                     'procesando',
                 ])
+                ->where('detalle.estado', 'pendiente')
                 ->select([
                     'detalle.movimiento_cartera_estudiante_id',
                     'orden.id as orden_pago_id',
@@ -390,11 +391,19 @@ class ZonaPagosService
             ->where('relacion.estado', 'activo')
             ->pluck('relacion.student_id');
 
-        $porRelacionDirecta = DB::table('guardians')
-            ->where('user_id', $userId)
-            ->where('estado', 'activo')
-            ->whereNotNull('student_id')
-            ->pluck('student_id');
+        $porRelacionDirecta = DB::table('guardians as guardian')
+            ->where('guardian.user_id', $userId)
+            ->where('guardian.estado', 'activo')
+            ->whereNotNull('guardian.student_id')
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')
+                    ->from('guardian_student as relacion')
+                    ->whereColumn(
+                        'relacion.guardian_id',
+                        'guardian.id'
+                    );
+            })
+            ->pluck('guardian.student_id');
 
         return $porRelacion
             ->merge($porRelacionDirecta)

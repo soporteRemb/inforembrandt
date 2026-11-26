@@ -121,11 +121,19 @@ class OrdenPagoService
              * Compatibilidad con registros donde guardians.student_id
              * todavía tenga relación directa con el estudiante.
              */
-            $studentIdsDirectos = DB::table('guardians')
-                ->where('user_id', $userId)
-                ->where('estado', 'activo')
-                ->whereNotNull('student_id')
-                ->pluck('student_id');
+            $studentIdsDirectos = DB::table('guardians as guardian')
+                ->where('guardian.user_id', $userId)
+                ->where('guardian.estado', 'activo')
+                ->whereNotNull('guardian.student_id')
+                ->whereNotExists(function ($query) {
+                    $query->selectRaw('1')
+                        ->from('guardian_student as relacion')
+                        ->whereColumn(
+                            'relacion.guardian_id',
+                            'guardian.id'
+                        );
+                })
+                ->pluck('guardian.student_id');
 
             $studentIdsPermitidos = $studentIdsPermitidos
                 ->merge($studentIdsDirectos)
@@ -241,6 +249,7 @@ class OrdenPagoService
                         'pendiente',
                         'procesando',
                     ])
+                    ->where('opd.estado', 'pendiente')
                     ->exists();
 
                 if ($yaTieneOrdenActiva) {

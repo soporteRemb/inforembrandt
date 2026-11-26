@@ -16,6 +16,9 @@ use App\Services\Financiero\Pagos\ActualizarEstadoAcuerdoPagoService;
 use App\Services\Financiero\Pagos\ActualizarAcuerdoPagoService;
 use App\Services\Financiero\Pagos\BuscarReciboGlobalService;
 use App\Services\Financiero\Pagos\ExportarArchivoPlanoBancarioService;
+use App\Services\Financiero\Pagos\Bancos\LeerArchivoBancoService;
+use App\Services\Financiero\Pagos\Bancos\ImportarPagosBancoService;
+use Livewire\Attributes\Locked;
 
 
 use App\Services\Financiero\Pagos\Pdf\ReciboPdfService;
@@ -111,6 +114,8 @@ class Pagos extends Page
     public string $descuentoPago = '0';
 
     public ?int $formaPagoId = null;
+
+    public string $porcentajeComision = '';
 
     public string $referenciaPago = '';
 
@@ -209,6 +214,22 @@ class Pagos extends Page
 
     public bool $mostrarModalExportacionBancaria = false;
 
+    public bool $mostrarModalImportacionBancaria = false;
+
+    public $archivoImportacionBancaria = null;
+
+    #[Locked]
+    public array $vistaPreviaBancaria = [];
+
+    #[Locked]
+    public array $resultadoImportacionBancaria = [];
+
+    #[Locked]
+    public ?string $hashArchivoBancario = null;
+
+    #[Locked]
+    public bool $importacionBancariaFinalizada = false;
+
     public string $exportacionMes = '';
 
     public string $exportacionAnio = '';
@@ -228,6 +249,256 @@ class Pagos extends Page
     public ?string $urlExtractoGenerado = null;
 
 
+    /*
+    |--------------------------------------------------------------------------
+    | IMPORTACIÓN DE PAGOS BANCARIOS
+    |--------------------------------------------------------------------------
+    */
+
+    public function abrirModalImportacionBancaria(): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        $this->resetValidation();
+
+        $this->archivoImportacionBancaria = null;
+        $this->vistaPreviaBancaria = [];
+        $this->resultadoImportacionBancaria = [];
+        $this->hashArchivoBancario = null;
+        $this->importacionBancariaFinalizada = false;
+
+        $this->mostrarModalImportacionBancaria = true;
+    }
+
+    public function cerrarModalImportacionBancaria(): void
+    {
+        $this->mostrarModalImportacionBancaria = false;
+
+        $this->archivoImportacionBancaria = null;
+        $this->vistaPreviaBancaria = [];
+        $this->resultadoImportacionBancaria = [];
+        $this->hashArchivoBancario = null;
+        $this->importacionBancariaFinalizada = false;
+
+        $this->resetValidation();
+    }
+
+    public function updatedArchivoImportacionBancaria(): void
+    {
+        $this->vistaPreviaBancaria = [];
+        $this->resultadoImportacionBancaria = [];
+        $this->hashArchivoBancario = null;
+        $this->importacionBancariaFinalizada = false;
+
+        $this->resetValidation();
+    }
+
+    public function previsualizarImportacionBancaria(): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        $this->vistaPreviaBancaria = [];
+        $this->hashArchivoBancario = null;
+
+        $this->validate([
+            'archivoImportacionBancaria' => [
+                'required',
+                'file',
+                'mimetypes:application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/CDFV2,application/x-ole-storage',
+                'max:10240',
+            ],
+        ]);
+
+        try {
+            $ruta = $this->archivoImportacionBancaria
+                ->getRealPath();
+
+            $resultado = app(
+                LeerArchivoBancoService::class
+            )->leer($ruta);
+
+            $this->vistaPreviaBancaria = $resultado;
+
+            $this->hashArchivoBancario = hash_file(
+                'sha256',
+                $ruta
+            );
+
+            if (empty($resultado['registros'])) {
+                Notification::make()
+                    ->title('No se encontraron registros válidos.')
+                    ->warning()
+                    ->send();
+
+                return;
+            }
+
+            Notification::make()
+                ->title('Archivo bancario leído correctamente.')
+                ->body(
+                    'Revise los registros antes de confirmar.'
+                )
+                ->success()
+                ->send();
+
+        } catch (Throwable $e) {
+            report($e);
+
+            Notification::make()
+                ->title('No fue posible leer el archivo bancario.')
+                ->body(
+                    'Verifique la estructura y el formato del Excel.'
+                )
+                ->danger()
+                ->send();
+        }
+    }
+
+    public function confirmarImportacionBancaria(): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        if (
+            ! $this->mostrarModalImportacionBancaria
+            || $this->importacionBancariaFinalizada
+            || ! $this->hashArchivoBancario
+            || empty($this->vistaPreviaBancaria['registros'])
+        ) {
+            return;
+        }
+
+        $this->validate([
+            'archivoImportacionBancaria' => [
+                'required',
+                'file',
+                'mimetypes:application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/CDFV2,application/x-ole-storage',
+                'max:10240',
+            ],
+        ]);
+
+        if (! empty($this->colaPagos)) {
+            Notification::make()
+                ->title('Existen pagos manuales en la cola.')
+                ->body(
+                    'Finalice o retire esos pagos antes de importar.'
+                )
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        try {
+            $ruta = $this->archivoImportacionBancaria
+                ->getRealPath();
+
+            if (
+                hash_file('sha256', $ruta)
+                !== $this->hashArchivoBancario
+            ) {
+                $this->vistaPreviaBancaria = [];
+                $this->hashArchivoBancario = null;
+
+                Notification::make()
+                    ->title('El archivo bancario ha cambiado.')
+                    ->body('Debe generar nuevamente la vista previa.')
+                    ->warning()
+                    ->send();
+
+                return;
+            }
+
+            // Leer nuevamente el archivo original.
+            $lectura = app(
+                LeerArchivoBancoService::class
+            )->leer($ruta);
+
+            $resultado = app(
+                ImportarPagosBancoService::class
+            )->importar(
+                registros: $lectura['registros'],
+                registradoPor: (int) auth()->id(),
+            );
+
+            $inconsistenciasLectura = collect(
+                $lectura['inconsistencias'] ?? []
+            )->map(fn ($registro) => [
+                'fila' => $registro['fila'] ?? null,
+                'no_pago' => $registro['no_pago'] ?? '',
+                'tipo' => 'lectura',
+                'motivo' => $registro['motivo'],
+            ])->all();
+
+            $resultado['inconsistencias'] = array_merge(
+                $inconsistenciasLectura,
+                $resultado['inconsistencias']
+            );
+
+            $resultado['omitidos'] += count(
+                $inconsistenciasLectura
+            );
+
+            $resultado['cantidad_registros'] =
+                $lectura['filas_leidas'];
+
+            $this->resultadoImportacionBancaria = $resultado;
+
+            $this->importacionBancariaFinalizada = true;
+
+            $this->hashArchivoBancario = null;
+
+            $this->archivoImportacionBancaria = null;
+
+            $notificacion = Notification::make()
+                ->title('Importación bancaria finalizada.')
+                ->body(
+                    'Procesados: ' . $resultado['procesados']
+                    . ' | Duplicados: ' . $resultado['duplicados']
+                    . ' | Omitidos: ' . $resultado['omitidos']
+                );
+
+            if (
+                $resultado['omitidos'] > 0
+                || $resultado['duplicados'] > 0
+            ) {
+                $notificacion->warning();
+            } else {
+                $notificacion->success();
+            }
+
+            $notificacion->send();
+
+        } catch (Throwable $e) {
+            report($e);
+
+            Notification::make()
+                ->title('La importación fue interrumpida.')
+                ->body(
+                    'Algunos pagos podrían haberse guardado. '
+                    . 'Puede volver a importar el archivo sin '
+                    . 'duplicar los pagos registrados.'
+                )
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        if ($this->student_id) {
+            try {
+                $this->seleccionarEstudiante(
+                    (int) $this->student_id
+                );
+            } catch (Throwable $e) {
+                report($e);
+
+                Notification::make()
+                    ->title('Actualice la información del estudiante.')
+                    ->warning()
+                    ->send();
+            }
+        }
+    }
 
     public function abrirModalExportacionBancaria(): void
     {
@@ -510,6 +781,7 @@ class Pagos extends Page
                 'nombre' => $forma->nombre,
                 'requiere_referencia' => (bool) $forma->requiere_referencia,
                 'requiere_fecha_consignacion' => (bool) $forma->requiere_fecha_consignacion,
+                'aplica_comision_bancaria' => (bool) $forma->aplica_comision_bancaria,
             ])
             ->values()
             ->toArray();
@@ -740,6 +1012,44 @@ class Pagos extends Page
             ->firstWhere('id', $this->formaPagoId);
     }
 
+    public function getAplicaComisionBancariaProperty(): bool
+    {
+        return (bool) (
+            $this->formaPagoSeleccionada['aplica_comision_bancaria'] ?? false
+        );
+    }
+
+    public function getPorcentajeComisionNumericoProperty(): float
+    {
+        $porcentaje = str_replace(
+            ',',
+            '.',
+            trim($this->porcentajeComision)
+        );
+
+        return is_numeric($porcentaje)
+            ? (float) $porcentaje
+            : 0;
+    }
+
+    public function getValorComisionProperty(): float
+    {
+        if (! $this->aplicaComisionBancaria) {
+            return 0;
+        }
+
+        return round(
+            $this->totalTransaccion
+            * $this->porcentajeComisionNumerico / 100,
+            2
+        );
+    }
+
+    public function updatedFormaPagoId(): void
+    {
+        $this->porcentajeComision = '';
+    }
+
     public function getTotalTransaccionProperty(): float
     {
         $valor = $this->convertirMonedaAFloat($this->valorPago);
@@ -768,6 +1078,7 @@ class Pagos extends Page
         $this->referenciaPago = '';
         $this->fechaConsignacion = null;
         $this->detallePago = '';
+        $this->porcentajeComision = '';
     }
 
     public function cambiarTipoObligacion(string $tipo): void
@@ -964,6 +1275,22 @@ class Pagos extends Page
             return false;
         }
 
+        if ($this->aplicaComisionBancaria) {
+            $porcentaje = str_replace(
+                ',',
+                '.',
+                trim($this->porcentajeComision)
+            );
+
+            if (
+                ! preg_match('/^\d{1,3}(?:\.\d{1,4})?$/', $porcentaje)
+                || (float) $porcentaje <= 0
+                || (float) $porcentaje > 100
+            ) {
+                return false;
+            }
+        }
+
         /*
         Por decisión funcional de la primera versión, la referencia de
         consignación y la fecha NO bloquean el registro del pago.
@@ -1124,6 +1451,11 @@ class Pagos extends Page
 
             'forma_pago_id' => $this->formaPagoId,
             'forma_pago' => $formaPago['nombre'] ?? 'Sin definir',
+            'porcentaje_comision' => $this->aplicaComisionBancaria
+                ? $this->porcentajeComisionNumerico
+                : 0,
+
+            'valor_comision' => $this->valorComision,
             'numero_referencia' => trim($this->referenciaPago),
             'fecha_consignacion' => $this->fechaConsignacion,
 
@@ -1148,6 +1480,17 @@ class Pagos extends Page
         $this->referenciaPago = '';
         $this->fechaConsignacion = null;
         $this->detallePago = '';
+        $this->porcentajeComision = '';
+
+        unset(
+            $this->obligacionSeleccionada,
+            $this->valorPagoNumerico,
+            $this->descuentoPagoNumerico,
+            $this->porcentajeComisionNumerico,
+            $this->valorComision,
+            $this->totalTransaccion,
+            $this->puedeAdicionarPago,
+        );
     }
 
     public function eliminarPagoCola(int $filaId): void

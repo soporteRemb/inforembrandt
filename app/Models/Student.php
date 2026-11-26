@@ -14,6 +14,7 @@ class Student extends Model
     protected $fillable = [
         'sede_id',
         'periodo_lectivo_id',
+        'promocionado_desde_student_id',
         'course_id',
         'codigo',
         'folio',
@@ -158,7 +159,7 @@ class Student extends Model
 
     public function documentos()
     {
-        return $this->hasMany(StudentDocumento::class, 'student_codigo', 'codigo');
+        return $this->hasMany(StudentDocumento::class, 'student_id', 'id');
     }
 
     public function documentoGenerado(string $tipo): bool

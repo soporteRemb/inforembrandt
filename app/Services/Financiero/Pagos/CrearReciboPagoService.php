@@ -5,6 +5,7 @@ namespace App\Services\Financiero\Pagos;
 use App\Models\OperacionPago;
 use App\Models\ReciboFormaPago;
 use App\Models\ReciboPago;
+use App\Models\FormaPago;
 use Carbon\CarbonInterface;
 use Illuminate\Validation\ValidationException;
 
@@ -153,6 +154,37 @@ class CrearReciboPagoService
             'fecha_pago' => $fechaPago,
         ]);
 
+
+        $formaPago = FormaPago::findOrFail($formaPagoId);
+
+        $porcentajeComision = 0;
+        $valorComision = 0;
+
+        if ($formaPago->aplica_comision_bancaria) {
+            $porcentaje = str_replace(
+                ',',
+                '.',
+                trim((string) ($fila['porcentaje_comision'] ?? ''))
+            );
+
+            if (
+                ! preg_match('/^\d{1,3}(?:\.\d{1,4})?$/', $porcentaje)
+                || (float) $porcentaje <= 0
+                || (float) $porcentaje > 100
+            ) {
+                throw ValidationException::withMessages([
+                    'colaPagos' => 'El porcentaje de comisión bancaria no es válido.',
+                ]);
+            }
+
+            $porcentajeComision = (float) $porcentaje;
+
+            $valorComision = round(
+                $valorRecibido * $porcentajeComision / 100,
+                2
+            );
+        }
+
         /*
         |--------------------------------------------------------------------------
         | Registrar la forma de pago de esta fila
@@ -163,6 +195,8 @@ class CrearReciboPagoService
             'recibo_pago_id' => $recibo->id,
             'forma_pago_id' => $formaPagoId,
             'valor' => $valorRecibido,
+            'porcentaje_comision' => $porcentajeComision,
+            'valor_comision' => $valorComision,
 
             'numero_referencia' => filled($fila['numero_referencia'] ?? null)
                 ? trim((string) $fila['numero_referencia'])

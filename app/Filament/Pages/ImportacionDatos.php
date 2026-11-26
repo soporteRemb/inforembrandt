@@ -13,6 +13,7 @@ use App\Services\Importacion\Asignaciones\AsignacionesImportService;
 use App\Services\Importacion\Acudientes\AcudientesImportService;
 use App\Services\Importacion\ConceptosCobro\ConceptosCobroImportService;
 use App\Services\Importacion\AsignacionConceptos\AsignacionConceptosImportService;
+use App\Services\Importacion\SaldosAnteriores\SaldosAnterioresImportService;
 
 use App\Traits\HasPagePermissions;
 
@@ -115,6 +116,14 @@ class ImportacionDatos extends Page
     public ?array $resultadoAsignacionConceptos = null;
 
     public bool $mostrarModalErroresAsignacionConceptos = false;
+
+    public $archivoSaldosAnteriores = null;
+
+    public array $erroresSaldosAnteriores = [];
+
+    public ?array $resultadoSaldosAnteriores = null;
+
+    public bool $mostrarModalErroresSaldosAnteriores = false;
 
 
 
@@ -394,14 +403,28 @@ class ImportacionDatos extends Page
         $this->mostrarModalErroresAcudientes = $resultado->tieneErrores();
         $this->guardarHistorialImportacion('acudientes', $this->resultadoAcudientes);
 
+        $tieneObservaciones =
+            $resultado->tieneErrores()
+            || $resultado->tieneAdvertencias();
+
         Notification::make()
-            ->title($resultado->tieneErrores() ? 'Importación finalizada con inconsistencias' : 'Importación completada')
+            ->title(
+                $resultado->tieneErrores()
+                    ? 'Importación finalizada con inconsistencias'
+                    : (
+                        $resultado->tieneAdvertencias()
+                            ? 'Importación finalizada con advertencias'
+                            : 'Importación completada'
+                    )
+            )
             ->body(
                 'Filas leídas: '.$resultado->filasLeidas.
                 ' | Importados: '.$resultado->totalImportados().
-                ' | Inconsistencias: '.$resultado->totalErrores()
+                ' | Omitidos: '.$resultado->omitidos.
+                ' | Inconsistencias: '.$resultado->totalErrores().
+                ' | Advertencias: '.$resultado->totalAdvertencias()
             )
-            ->{$resultado->tieneErrores() ? 'warning' : 'success'}()
+            ->{$tieneObservaciones ? 'warning' : 'success'}()
             ->send();
     }
 
@@ -549,6 +572,92 @@ class ImportacionDatos extends Page
                 ' | Asignaciones omitidas: ' . $resultado->omitidos
             )
             ->{($resultado->omitidos > 0 || $resultado->tieneErrores()) ? 'warning' : 'success'}()
+            ->send();
+    }
+
+    public function importarSaldosAnteriores(): void
+    {
+        if (! $this->archivoSaldosAnteriores) {
+            Notification::make()
+                ->title('Seleccione un archivo Excel.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        if (! $this->sedeId || ! $this->periodoLectivoId) {
+            Notification::make()
+                ->title('Filtros incompletos')
+                ->body('Seleccione sede y periodo lectivo antes de importar.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        if (! PeriodoLectivo::query()
+            ->whereKey($this->periodoLectivoId)
+            ->where('sede_id', $this->sedeId)
+            ->exists()) {
+            Notification::make()
+                ->title('Sede y periodo incompatibles')
+                ->body('El periodo lectivo seleccionado no pertenece a la sede de destino.')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $this->validate([
+            'archivoSaldosAnteriores' => 'required|file|mimes:xlsx,xls',
+        ]);
+
+        $service = new SaldosAnterioresImportService();
+
+        $resultado = $service->importar(
+            $this->archivoSaldosAnteriores->getRealPath(),
+            [
+                'sede_id' => $this->sedeId,
+                'periodo_lectivo_id' => $this->periodoLectivoId,
+            ]
+        );
+
+        $this->resultadoSaldosAnteriores = $resultado->toArray();
+
+        $this->erroresSaldosAnteriores = $resultado->errores;
+
+        $this->mostrarModalErroresSaldosAnteriores =
+            $resultado->tieneErrores();
+
+        $this->guardarHistorialImportacion(
+            'saldos_anteriores',
+            $this->resultadoSaldosAnteriores
+        );
+
+        $tieneObservaciones =
+            $resultado->tieneErrores()
+            || $resultado->tieneAdvertencias();
+
+        Notification::make()
+            ->title(
+                $resultado->tieneErrores()
+                    ? 'Importación finalizada con inconsistencias'
+                    : (
+                        $resultado->tieneAdvertencias()
+                            ? 'Importación finalizada con advertencias'
+                            : 'Importación completada'
+                    )
+            )
+            ->body(
+                'Filas leídas: '.$resultado->filasLeidas.
+                ' | Asignados: '.$resultado->creados.
+                ' | Actualizados: '.$resultado->actualizados.
+                ' | Omitidos: '.$resultado->omitidos.
+                ' | Inconsistencias: '.$resultado->totalErrores().
+                ' | Advertencias: '.$resultado->totalAdvertencias()
+            )
+            ->{$tieneObservaciones ? 'warning' : 'success'}()
             ->send();
     }
 

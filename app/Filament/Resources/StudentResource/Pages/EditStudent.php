@@ -4,6 +4,7 @@ namespace App\Filament\Resources\StudentResource\Pages;
 
 
 use App\Models\Guardian;
+use App\Services\Estudiantes\IndependenciaAcudientesService;
 
 
 use Filament\Actions;
@@ -45,6 +46,7 @@ class EditStudent extends EditRecord
             */
             $guardian = $this->record->guardians()
                 ->wherePivot('tipo', $tipo)
+                ->wherePivot('estado', 'activo')
                 ->first();
 
             /*
@@ -73,12 +75,17 @@ class EditStudent extends EditRecord
 
     protected function afterSave(): void
     {
-        $this->saveGuardians();
+        DB::transaction(function () {
+            $this->saveGuardians();
+        });
     }
 
     private function saveGuardians(): void
     {
-        $tipos  = ['padre', 'madre', 'acudiente', 'deudor_economico'];
+        $independencia = app(IndependenciaAcudientesService::class);
+
+        $tipos = ['deudor_economico', 'padre', 'madre', 'acudiente'];
+
         $fields = [
             'user_id',
             'nombre',
@@ -94,7 +101,8 @@ class EditStudent extends EditRecord
             $guardianData = [];
 
             foreach ($fields as $field) {
-                $guardianData[$field] = $this->data["g_{$tipo}_{$field}"] ?? null;
+                $guardianData[$field] =
+                    $this->data["g_{$tipo}_{$field}"] ?? null;
             }
 
             if (empty($guardianData['nombre'])) {
@@ -105,30 +113,124 @@ class EditStudent extends EditRecord
 
             if ($documento === '') {
                 $documento = 'TEMP-' . strtoupper($tipo) . '-' . $this->record->id;
-                $guardianData['documento'] = $documento;
             }
 
-            $guardian = Guardian::updateOrCreate(
-                ['documento' => $documento],
-                array_merge($guardianData, [
-                    'student_id' => $this->record->id, // compatibilidad temporal
-                    'tipo' => $tipo,                  // compatibilidad temporal
-                    'estado' => 'activo',
-                ])
-            );
+            $guardianData['documento'] = $documento;
 
-            \DB::table('guardian_student')->updateOrInsert(
-                [
+            /*
+            |--------------------------------------------------------------------------
+            | Buscar la relación actual del estudiante y tipo
+            |--------------------------------------------------------------------------
+            */
+
+            $relaciones = DB::table('guardian_student')
+                ->where('student_id', $this->record->id)
+                ->where('tipo', $tipo)
+                ->where('estado', 'activo')
+                ->lockForUpdate()
+                ->get();
+
+            if ($relaciones->count() > 1) {
+                throw new \RuntimeException(
+                    'Existen múltiples relaciones activas para el tipo ' . $tipo
+                );
+            }
+
+            $relacionActual = $relaciones->first();
+
+            $guardian = $relacionActual
+                ? Guardian::query()
+                    ->lockForUpdate()
+                    ->findOrFail($relacionActual->guardian_id)
+                : null;
+
+            /*
+            |--------------------------------------------------------------------------
+            | Compatibilidad con registros antiguos
+            |--------------------------------------------------------------------------
+            */
+
+            if (!$guardian) {
+                $guardian = Guardian::query()
+                    ->where('student_id', $this->record->id)
+                    ->where('tipo', $tipo)
+                    ->whereDoesntHave('students', function ($query) use ($tipo) {
+                        $query->where('guardian_student.tipo', $tipo)
+                            ->where('guardian_student.estado', 'inactivo');
+                    })
+                    ->where(function ($query) {
+                        $query
+                            ->whereNull('estado')
+                            ->orWhere('estado', 'activo');
+                    })
+                    ->lockForUpdate()
+                    ->first();
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Proteger registros compartidos
+            |--------------------------------------------------------------------------
+            */
+
+            if (
+                $guardian
+                && $independencia->requiereCopiaIndependiente(
+                    $guardian,
+                    $this->record,
+                    $tipo
+                )
+            ) {
+                $guardian = $independencia->crearCopiaIndependiente(
+                    $guardian,
+                    $this->record,
+                    $tipo
+                );
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Guardar registro independiente
+            |--------------------------------------------------------------------------
+            */
+
+            if (!$guardian) {
+                $guardian = new Guardian();
+            }
+
+            $guardian->fill(array_merge($guardianData, [
+                'student_id' => $this->record->id,
+                'tipo' => $tipo,
+                'estado' => 'activo',
+            ]));
+
+            $guardian->save();
+
+            /*
+            |--------------------------------------------------------------------------
+            | Conservar o crear la relación correspondiente
+            |--------------------------------------------------------------------------
+            */
+
+            if ($relacionActual) {
+                if ((int) $relacionActual->guardian_id !== (int) $guardian->id) {
+                    DB::table('guardian_student')
+                        ->where('id', $relacionActual->id)
+                        ->update([
+                            'guardian_id' => $guardian->id,
+                            'updated_at' => now(),
+                        ]);
+                }
+            } else {
+                DB::table('guardian_student')->insert([
                     'guardian_id' => $guardian->id,
                     'student_id' => $this->record->id,
                     'tipo' => $tipo,
-                ],
-                [
                     'estado' => 'activo',
-                    'updated_at' => now(),
                     'created_at' => now(),
-                ]
-            );
+                    'updated_at' => now(),
+                ]);
+            }
         }
     }
 
@@ -137,8 +239,9 @@ class EditStudent extends EditRecord
         $this->record->documentos()->updateOrCreate(
             ['tipo' => $tipo],
             [
-                'generado_at'  => now(),
-                'generado_por' => Auth::user()->name ?? 'Administrador',
+                'student_codigo' => $this->record->codigo,
+                'generado_at'    => now(),
+                'generado_por'   => Auth::user()->name ?? 'Administrador',
             ]
         );
 

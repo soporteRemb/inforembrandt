@@ -4,6 +4,8 @@ namespace App\Filament\Resources\StudentResource\Pages;
 
 use App\Filament\Resources\StudentResource;
 use Filament\Resources\Pages\CreateRecord;
+use App\Models\Guardian;
+use Illuminate\Support\Facades\DB;
 
 class CreateStudent extends CreateRecord
 {
@@ -12,20 +14,71 @@ class CreateStudent extends CreateRecord
 
     protected function afterCreate(): void
     {
-        $tipos  = ['padre', 'madre', 'acudiente', 'deudor_economico'];
-        $fields = ['nombre', 'telefono', 'tipo_documento', 'documento', 'lugar_trabajo', 'correo', 'direccion'];
+        DB::transaction(function () {
+            $tipos = [
+                'padre',
+                'madre',
+                'acudiente',
+                'deudor_economico',
+            ];
 
-        foreach ($tipos as $tipo) {
-            $guardianData = [];
-            foreach ($fields as $field) {
-                $guardianData[$field] = $this->data["g_{$tipo}_{$field}"] ?? null;
-            }
+            $fields = [
+                'user_id',
+                'nombre',
+                'telefono',
+                'tipo_documento',
+                'documento',
+                'lugar_trabajo',
+                'correo',
+                'direccion',
+            ];
 
-            if (!empty($guardianData['nombre'])) {
-                $this->record->guardians()->create(
-                    array_merge($guardianData, ['tipo' => $tipo])
+            foreach ($tipos as $tipo) {
+                $guardianData = [];
+
+                foreach ($fields as $field) {
+                    $guardianData[$field] =
+                        $this->data["g_{$tipo}_{$field}"] ?? null;
+                }
+
+                if (empty($guardianData['nombre'])) {
+                    continue;
+                }
+
+                $documento = trim(
+                    (string) ($guardianData['documento'] ?? '')
+                );
+
+                if ($documento === '') {
+                    $documento = 'TEMP-'
+                        . strtoupper($tipo)
+                        . '-'
+                        . $this->record->id;
+                }
+
+                $guardianData['documento'] = $documento;
+
+                $guardian = Guardian::create(
+                    array_merge($guardianData, [
+                        'student_id' => $this->record->id,
+                        'tipo' => $tipo,
+                        'estado' => 'activo',
+                    ])
+                );
+
+                DB::table('guardian_student')->updateOrInsert(
+                    [
+                        'guardian_id' => $guardian->id,
+                        'student_id' => $this->record->id,
+                        'tipo' => $tipo,
+                    ],
+                    [
+                        'estado' => 'activo',
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]
                 );
             }
-        }
+        });
     }
 }

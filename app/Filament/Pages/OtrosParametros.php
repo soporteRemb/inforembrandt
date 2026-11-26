@@ -7,6 +7,9 @@ use App\Models\Eps;
 use App\Models\Jornada;
 use App\Models\TipoLimiteExtemporaneo;
 use App\Models\FormaPago;
+use App\Models\PeriodoLectivo;
+
+use App\Services\Estudiantes\PromocionEstudiantesService;
 
 use App\Traits\HasPagePermissions;
 use Illuminate\Support\Facades\DB;
@@ -45,6 +48,29 @@ class OtrosParametros extends Page
     public array $formasPago = [];
     public string $proximoConsecutivoBancario = '';
 
+    /*
+    |--------------------------------------------------------------------------
+    | Promoción de estudiantes
+    |--------------------------------------------------------------------------
+    */
+
+    public string $promocionPeriodoOrigen = '';
+    public string $promocionPeriodoDestino = '';
+
+    public string $promocionJornada = '__todas__';
+
+    public string $promocionGradoOrigen = '__todos__';
+    public string $promocionGradoDestino = '__todos__';
+
+    public array $promocionPeriodos = [];
+    public array $promocionJornadas = [];
+    public array $promocionGradosOrigen = [];
+    public array $promocionGradosDestino = [];
+
+    public array $promocionEquivalencias = [];
+    public array $promocionResumen = [];
+    public array $promocionResultado = [];
+
 
     public function mount(): void
     {
@@ -57,6 +83,8 @@ class OtrosParametros extends Page
         if (auth()->user()?->hasAnyRole(['superadmin', 'admin', 'sistemas'])) {
             $this->cargarConsecutivoBancario();
         }
+
+        $this->cargarPromocionEstudiantes();
     }
 
     public function cargarRangos(): void
@@ -361,6 +389,7 @@ class OtrosParametros extends Page
                 'nombre' => $forma->nombre,
                 'requiere_referencia' => (bool) $forma->requiere_referencia,
                 'requiere_fecha_consignacion' => (bool) $forma->requiere_fecha_consignacion,
+                'aplica_comision_bancaria' => (bool) $forma->aplica_comision_bancaria,
                 'orden' => $forma->orden,
                 'activo' => (bool) $forma->activo,
             ])
@@ -374,6 +403,7 @@ class OtrosParametros extends Page
             'nombre' => '',
             'requiere_referencia' => false,
             'requiere_fecha_consignacion' => false,
+            'aplica_comision_bancaria' => false,
             'orden' => count($this->formasPago) + 1,
             'activo' => true,
         ];
@@ -403,6 +433,7 @@ class OtrosParametros extends Page
                     'nombre' => $nombre,
                     'requiere_referencia' => (bool) ($item['requiere_referencia'] ?? false),
                     'requiere_fecha_consignacion' => (bool) ($item['requiere_fecha_consignacion'] ?? false),
+                    'aplica_comision_bancaria' => (bool) ($item['aplica_comision_bancaria'] ?? false),
                     'orden' => $index + 1,
                     'activo' => (bool) ($item['activo'] ?? true),
                 ]
@@ -505,6 +536,565 @@ class OtrosParametros extends Page
         } catch (ValidationException $exception) {
             $this->cargarConsecutivoBancario();
             throw $exception;
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Promoción de estudiantes
+    |--------------------------------------------------------------------------
+    */
+
+    private function servicioPromocion(): PromocionEstudiantesService
+    {
+        return app(PromocionEstudiantesService::class);
+    }
+
+    private function validarPermisoPromocion(): void
+    {
+        abort_unless(static::canAccess(), 403);
+    }
+
+    public function cargarPromocionEstudiantes(): void
+    {
+        $this->validarPermisoPromocion();
+
+        $sedeId = (int) session('sede_id');
+
+        if (! $sedeId) {
+            return;
+        }
+
+        $periodos = $this->servicioPromocion()
+            ->obtenerPeriodos($sedeId);
+
+        $this->promocionPeriodos = $periodos
+            ->pluck('nombre', 'id')
+            ->toArray();
+
+        $anioActual = (string) session('anio', date('Y'));
+
+        $periodoActual = $periodos->first(
+            fn ($periodo) =>
+                (string) $periodo->nombre === $anioActual
+        );
+
+        $this->promocionPeriodoOrigen = $periodoActual
+            ? (string) $periodoActual->id
+            : '';
+
+        $periodoDestino = $periodos->first();
+
+        $this->promocionPeriodoDestino = $periodoDestino
+            ? (string) $periodoDestino->id
+            : '';
+
+        $this->cargarOpcionesPromocion();
+    }
+
+    public function cargarOpcionesPromocion(): void
+    {
+        $this->validarPermisoPromocion();
+
+        $sedeId = (int) session('sede_id');
+
+        $this->promocionJornadas = [];
+        $this->promocionGradosOrigen = [];
+        $this->promocionGradosDestino = [];
+
+        $this->promocionEquivalencias = [];
+        $this->promocionResumen = [];
+        $this->promocionResultado = [];
+
+        if (! $sedeId) {
+            return;
+        }
+
+        $servicio = $this->servicioPromocion();
+
+        $periodosValidos = $servicio
+            ->obtenerPeriodos($sedeId)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $origenId = (int) $this->promocionPeriodoOrigen;
+        $destinoId = (int) $this->promocionPeriodoDestino;
+
+        $origenValido = in_array(
+            $origenId,
+            $periodosValidos,
+            true
+        );
+
+        $destinoValido = in_array(
+            $destinoId,
+            $periodosValidos,
+            true
+        );
+
+        if ($origenValido) {
+            $this->promocionJornadas = [
+                '__todas__' => 'Todas las jornadas',
+            ] + $servicio->obtenerJornadas(
+                $sedeId,
+                $origenId
+            );
+        }
+
+        if (! array_key_exists(
+            $this->promocionJornada,
+            $this->promocionJornadas
+        )) {
+            $this->promocionJornada = '__todas__';
+        }
+
+        $jornadaOrigen = $this->promocionJornada === '__todas__'
+            ? null
+            : $this->promocionJornada;
+
+        $jornadaDestino = $this->promocionJornada === '__sin_jornada__'
+            ? null
+            : $jornadaOrigen;
+
+        if ($origenValido) {
+            $this->promocionGradosOrigen = [
+                '__todos__' => 'Todos los grados',
+            ] + $servicio->obtenerGrados(
+                $sedeId,
+                $origenId,
+                $jornadaOrigen
+            );
+        }
+
+        if ($destinoValido) {
+            $this->promocionGradosDestino = [
+                '__todos__' => 'Todos los grados',
+            ] + $servicio->obtenerGrados(
+                $sedeId,
+                $destinoId,
+                $jornadaDestino
+            );
+        }
+
+        $this->promocionGradoOrigen = '__todos__';
+        $this->promocionGradoDestino = '__todos__';
+    }
+
+    public function updatedPromocionPeriodoOrigen(): void
+    {
+        $this->promocionJornada = '__todas__';
+
+        $this->cargarOpcionesPromocion();
+    }
+
+    public function updatedPromocionPeriodoDestino(): void
+    {
+        $this->cargarOpcionesPromocion();
+    }
+
+    public function updatedPromocionJornada(): void
+    {
+        $this->cargarOpcionesPromocion();
+    }
+
+    public function updatedPromocionGradoOrigen(): void
+    {
+        $this->promocionGradoDestino = '__todos__';
+
+        $this->promocionEquivalencias = [];
+        $this->promocionResumen = [];
+        $this->promocionResultado = [];
+    }
+
+    public function updatedPromocionGradoDestino(): void
+    {
+        $this->promocionEquivalencias = [];
+        $this->promocionResumen = [];
+        $this->promocionResultado = [];
+    }
+
+
+    private function parametrosPromocion(): array
+    {
+        $this->validarPermisoPromocion();
+
+        $sedeId = (int) session('sede_id');
+
+        if (! $sedeId) {
+            throw ValidationException::withMessages([
+                'promocion' => 'Debe seleccionar una sede.',
+            ]);
+        }
+
+        $origenId = (int) $this->promocionPeriodoOrigen;
+        $destinoId = (int) $this->promocionPeriodoDestino;
+
+        $servicio = $this->servicioPromocion();
+
+        $periodos = $servicio->obtenerPeriodos($sedeId)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if (
+            ! in_array($origenId, $periodos, true)
+            || ! in_array($destinoId, $periodos, true)
+        ) {
+            throw ValidationException::withMessages([
+                'promocion' => 'Seleccione periodos lectivos válidos.',
+            ]);
+        }
+
+        $servicio->validarPeriodos(
+            $sedeId,
+            $origenId,
+            $destinoId
+        );
+
+        $jornadas = [
+            '__todas__' => 'Todas las jornadas',
+        ] + $servicio->obtenerJornadas(
+            $sedeId,
+            $origenId
+        );
+
+        if (! array_key_exists($this->promocionJornada, $jornadas)) {
+            throw ValidationException::withMessages([
+                'promocion' => 'Seleccione una jornada válida.',
+            ]);
+        }
+
+        $jornadaOrigen = $this->promocionJornada === '__todas__'
+            ? null
+            : $this->promocionJornada;
+
+        $jornadaDestino = $this->promocionJornada === '__sin_jornada__'
+            ? null
+            : $jornadaOrigen;
+
+        return [
+            $sedeId,
+            $origenId,
+            $destinoId,
+            $jornadaOrigen,
+            $jornadaDestino,
+        ];
+    }
+
+    private function notificarErrorPromocion(
+        ValidationException $e
+    ): void {
+        Notification::make()
+            ->title('No fue posible continuar')
+            ->body(
+                collect($e->errors())
+                    ->flatten()
+                    ->implode("\n")
+            )
+            ->danger()
+            ->send();
+    }
+
+
+    public function prepararEquivalenciasPromocion(): void
+    {
+        $this->validarPermisoPromocion();
+
+        $this->promocionEquivalencias = [];
+        $this->promocionResumen = [];
+        $this->promocionResultado = [];
+
+        try {
+            [
+                $sedeId,
+                $origenId,
+                $destinoId,
+                $jornadaOrigen,
+                $jornadaDestino,
+            ] = $this->parametrosPromocion();
+
+            $servicio = $this->servicioPromocion();
+
+            $gradosOrigen = $servicio->obtenerGrados(
+                $sedeId,
+                $origenId,
+                $jornadaOrigen
+            );
+
+            $gradosDestino = $servicio->obtenerGrados(
+                $sedeId,
+                $destinoId,
+                $jornadaDestino
+            );
+
+            if (empty($gradosOrigen) || empty($gradosDestino)) {
+                throw ValidationException::withMessages([
+                    'promocion' =>
+                        'No existen grados disponibles en los periodos seleccionados.',
+                ]);
+            }
+
+            $this->promocionGradosDestino = [
+                '__todos__' => 'Todos los grados',
+            ] + $gradosDestino;
+
+            $todosOrigen =
+                $this->promocionGradoOrigen === '__todos__';
+
+            $todosDestino =
+                $this->promocionGradoDestino === '__todos__';
+
+            if ($todosOrigen !== $todosDestino) {
+                throw ValidationException::withMessages([
+                    'promocion' =>
+                        'Seleccione todos los grados en ambos periodos o un grado específico en cada uno.',
+                ]);
+            }
+
+            if ($todosOrigen) {
+                $this->promocionEquivalencias =
+                    $servicio->prepararEquivalencias(
+                        $sedeId,
+                        $origenId,
+                        $destinoId,
+                        $jornadaOrigen,
+                        $jornadaDestino
+                    );
+
+                foreach ($this->promocionEquivalencias as &$fila) {
+                    $fila['grado_destino'] =
+                        (string) ($fila['grado_destino'] ?? '');
+                }
+
+                unset($fila);
+            } else {
+                if (
+                    ! array_key_exists(
+                        $this->promocionGradoOrigen,
+                        $gradosOrigen
+                    )
+                    || ! array_key_exists(
+                        $this->promocionGradoDestino,
+                        $gradosDestino
+                    )
+                ) {
+                    throw ValidationException::withMessages([
+                        'promocion' =>
+                            'Seleccione grados válidos.',
+                    ]);
+                }
+
+                $this->promocionEquivalencias = [
+                    [
+                        'grado_origen' =>
+                            $this->promocionGradoOrigen,
+
+                        'descripcion_origen' =>
+                            $gradosOrigen[$this->promocionGradoOrigen],
+
+                        'grado_destino' =>
+                            $this->promocionGradoDestino,
+                    ],
+                ];
+            }
+
+            $this->dispatch(
+                'open-modal',
+                id: 'modal-promocion-equivalencias'
+            );
+        } catch (ValidationException $e) {
+            $this->notificarErrorPromocion($e);
+        }
+    }
+
+    private function validarEquivalenciasPromocion(
+        array $parametros
+    ): array {
+        [
+            $sedeId,
+            $origenId,
+            $destinoId,
+            $jornadaOrigen,
+            $jornadaDestino,
+        ] = $parametros;
+
+        $servicio = $this->servicioPromocion();
+
+        $gradosOrigen = $servicio->obtenerGrados(
+            $sedeId,
+            $origenId,
+            $jornadaOrigen
+        );
+
+        $gradosDestino = $servicio->obtenerGrados(
+            $sedeId,
+            $destinoId,
+            $jornadaDestino
+        );
+
+        $gradosEsperados =
+            $this->promocionGradoOrigen === '__todos__'
+                ? array_map('strval', array_keys($gradosOrigen))
+                : [$this->promocionGradoOrigen];
+
+        $gradosRecibidos = [];
+        $equivalencias = [];
+
+        foreach ($this->promocionEquivalencias as $fila) {
+            $origen = trim((string) ($fila['grado_origen'] ?? ''));
+            $destino = trim((string) ($fila['grado_destino'] ?? ''));
+
+            if (! array_key_exists($origen, $gradosOrigen)) {
+                throw ValidationException::withMessages([
+                    'promocion' => 'Existe un grado origen inválido.',
+                ]);
+            }
+
+            if (
+                $destino !== '__no_promocionar__'
+                && ! array_key_exists($destino, $gradosDestino)
+            ) {
+                throw ValidationException::withMessages([
+                    'promocion' =>
+                        "Seleccione el destino del grado {$origen} o indique No promocionar.",
+                ]);
+            }
+
+            $gradosRecibidos[] = $origen;
+
+            $equivalencias[] = [
+                'grado_origen' => $origen,
+                'grado_destino' => $destino,
+            ];
+        }
+
+        sort($gradosEsperados, SORT_STRING);
+        sort($gradosRecibidos, SORT_STRING);
+
+        if ($gradosEsperados !== $gradosRecibidos) {
+            throw ValidationException::withMessages([
+                'promocion' =>
+                    'Las equivalencias no corresponden a todos los grados seleccionados.',
+            ]);
+        }
+
+        return $equivalencias;
+    }
+
+    public function revisarPromocion(): void
+    {
+        $this->validarPermisoPromocion();
+
+        $this->promocionResumen = [];
+
+        try {
+            $parametros = $this->parametrosPromocion();
+
+            $equivalencias =
+                $this->validarEquivalenciasPromocion($parametros);
+
+            [
+                $sedeId,
+                $origenId,
+                $destinoId,
+                $jornadaOrigen,
+                $jornadaDestino,
+            ] = $parametros;
+
+            $this->promocionResumen =
+                $this->servicioPromocion()->prepararPromocion(
+                    $sedeId,
+                    $origenId,
+                    $destinoId,
+                    $equivalencias,
+                    $jornadaOrigen,
+                    $jornadaDestino
+                );
+        } catch (ValidationException $e) {
+            $this->notificarErrorPromocion($e);
+        }
+    }
+
+    public function updatedPromocionEquivalencias(): void
+    {
+        $this->promocionResumen = [];
+        $this->promocionResultado = [];
+    }
+
+    public function ejecutarPromocion(): void
+    {
+        $this->validarPermisoPromocion();
+
+        try {
+            if (
+                empty($this->promocionResumen)
+                || ! empty($this->promocionResumen['inconsistencias'])
+            ) {
+                throw ValidationException::withMessages([
+                    'promocion' =>
+                        'Debe revisar la promoción y resolver las inconsistencias antes de continuar.',
+                ]);
+            }
+
+            $parametros = $this->parametrosPromocion();
+
+            $equivalencias =
+                $this->validarEquivalenciasPromocion($parametros);
+
+            [
+                $sedeId,
+                $origenId,
+                $destinoId,
+                $jornadaOrigen,
+                $jornadaDestino,
+            ] = $parametros;
+
+            $this->promocionResultado =
+                $this->servicioPromocion()->ejecutar(
+                    $sedeId,
+                    $origenId,
+                    $destinoId,
+                    $equivalencias,
+                    $jornadaOrigen,
+                    $jornadaDestino
+                );
+
+            $this->promocionResumen = [];
+
+            $this->dispatch(
+                'close-modal',
+                id: 'modal-promocion-equivalencias'
+            );
+
+            Notification::make()
+                ->title('Promoción finalizada correctamente')
+                ->body(
+                    'Estudiantes creados: '
+                    . $this->promocionResultado['creados']
+                    . ' | Actualizados: '
+                    . $this->promocionResultado['actualizados']
+                    . ' | Ya promocionados: '
+                    . $this->promocionResultado['ya_promocionados']
+                )
+                ->success()
+                ->send();
+        } catch (ValidationException $e) {
+            $this->promocionResumen = [];
+
+            $this->notificarErrorPromocion($e);
+        } catch (\Throwable $e) {
+            report($e);
+
+            $this->promocionResumen = [];
+
+            Notification::make()
+                ->title('Error durante la promoción')
+                ->body(
+                    'No fue posible completar el proceso. Consulte el registro de errores.'
+                )
+                ->danger()
+                ->send();
         }
     }
 

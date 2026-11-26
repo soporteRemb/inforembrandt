@@ -304,12 +304,53 @@ class StudentResource extends Resource
                         ]),
 
                         Grid::make(3)->schema([
-                            Select::make('ultimo_grado')->label('Último grado cursado')
-                                ->options([
-                                    'Prejardín' => 'Prejardín', 'Jardín' => 'Jardín', 'Transición' => 'Transición',
-                                    '1°' => '1°', '2°' => '2°', '3°' => '3°', '4°' => '4°', '5°' => '5°',
-                                    '6°' => '6°', '7°' => '7°', '8°' => '8°', '9°' => '9°', '10°' => '10°', '11°' => '11°',
-                                ]),
+                            Select::make('ultimo_grado')
+                                ->label('Último grado cursado')
+                                ->options(function (callable $get, ?Student $record) {
+                                    $opciones = [
+                                        'Prejardín' => 'Prejardín',
+                                        'Jardín' => 'Jardín',
+                                        'Transición' => 'Transición',
+                                    ];
+
+                                    for ($grado = 1; $grado <= 11; $grado++) {
+                                        $valor = $grado . '°';
+
+                                        $opciones[$valor] = $valor;
+                                    }
+
+                                    $sedeId = $get('sede_id') ?? session('sede_id');
+
+                                    if ($sedeId) {
+                                        $cursos = \App\Models\Course::query()
+                                            ->where('sede_id', $sedeId)
+                                            ->select('grado', 'descripcion')
+                                            ->distinct()
+                                            ->orderBy('grado')
+                                            ->get();
+
+                                        foreach ($cursos as $curso) {
+                                            $grado = trim((string) $curso->grado);
+
+                                            $valor = ctype_digit($grado)
+                                                ? $grado . '°'
+                                                : (trim((string) $curso->descripcion) ?: $grado);
+
+                                            if ($valor !== '') {
+                                                $opciones[$valor] = $valor;
+                                            }
+                                        }
+                                    }
+
+                                    $valorActual = $record?->ultimo_grado;
+
+                                    if (filled($valorActual)) {
+                                        $opciones[$valorActual] = $valorActual;
+                                    }
+
+                                    return $opciones;
+                                })
+                                ->searchable(),
                             TextInput::make('anio_ultimo_grado')->label('Año'),
                             TextInput::make('institucion_anterior')->label('Institución educativa'),
                         ]),
@@ -440,7 +481,46 @@ class StudentResource extends Resource
                                     ->schema(static::guardianSchema('acudiente'))
                                     ->columns(2),
                                 Tab::make('Deudor Económico')
-                                    ->schema(static::guardianSchema('deudor_economico'))
+                                    ->schema([
+                                        Select::make('copiar_deudor_desde')
+                                            ->label('Copiar datos de')
+                                            ->options([
+                                                'padre' => 'Padre',
+                                                'madre' => 'Madre',
+                                                'acudiente' => 'Acudiente',
+                                                'otro' => 'Otro',
+                                            ])
+                                            ->placeholder('Seleccione una opción')
+                                            ->helperText('Seleccione de quién desea copiar los datos o elija Otro para diligenciarlos manualmente.')
+                                            ->columnSpanFull()
+                                            ->dehydrated(false)
+                                            ->live()
+                                            ->afterStateUpdated(function ($state, $get, $set) {
+                                                if (! in_array($state, ['padre', 'madre', 'acudiente'], true)) {
+                                                    return;
+                                                }
+
+                                                $campos = [
+                                                    'nombre',
+                                                    'user_id',
+                                                    'telefono',
+                                                    'tipo_documento',
+                                                    'documento',
+                                                    'lugar_trabajo',
+                                                    'correo',
+                                                    'direccion',
+                                                ];
+
+                                                foreach ($campos as $campo) {
+                                                    $set(
+                                                        "g_deudor_economico_{$campo}",
+                                                        $get("g_{$state}_{$campo}")
+                                                    );
+                                                }
+                                            }),
+
+                                        ...static::guardianSchema('deudor_economico'),
+                                    ])
                                     ->columns(2),
                             ])
                             ->persistTabInQueryString(),

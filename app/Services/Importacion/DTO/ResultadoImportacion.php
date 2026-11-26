@@ -12,6 +12,8 @@ class ResultadoImportacion
 
     public array $errores = [];
 
+    public array $advertencias = [];
+
     public ?string $fecha = null;
 
     public function __construct()
@@ -39,6 +41,21 @@ class ResultadoImportacion
         $this->errores[] = $mensaje;
     }
 
+    public function agregarAdvertencia(string $mensaje): void
+    {
+        $this->advertencias[] = $mensaje;
+    }
+
+    public function totalAdvertencias(): int
+    {
+        return count($this->advertencias);
+    }
+
+    public function tieneAdvertencias(): bool
+    {
+        return $this->totalAdvertencias() > 0;
+    }
+
     public function toArray(): array
     {
         return [
@@ -51,6 +68,8 @@ class ResultadoImportacion
             'totalImportados' => $this->totalImportados(),
             'totalErrores' => $this->totalErrores(),
             'errores' => $this->errores,
+            'totalAdvertencias' => $this->totalAdvertencias(),
+            'advertencias' => $this->advertencias,
         ];
     }
 }
