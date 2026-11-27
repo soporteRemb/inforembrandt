@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\PeriodoLectivo;
+use App\Models\OrdenPago;
 
 use App\Services\Financiero\Pagos\PagosService;
 use App\Services\Financiero\Pagos\RegistrarPagoService;
@@ -19,6 +20,7 @@ use App\Services\Financiero\Pagos\ExportarArchivoPlanoBancarioService;
 use App\Services\Financiero\Pagos\Bancos\LeerArchivoBancoService;
 use App\Services\Financiero\Pagos\Bancos\ImportarPagosBancoService;
 use App\Services\Financiero\Pagos\Bancos\IdentificarEstudianteBancoService;
+use App\Services\Pagos\OrdenPagoService;
 use Livewire\Attributes\Locked;
 
 
@@ -135,6 +137,8 @@ class Pagos extends Page
     public ?int $ultimaOperacionPagoId = null;
 
     public array $historialPagos = [];
+
+    public string $pestanaHistorialPagos = 'recibos';
 
     public array $resumenHistorial = [
         'pagos' => 0,
@@ -1886,6 +1890,104 @@ class Pagos extends Page
             ->last();
 
         return (int) ($ultimaFila['fila_id'] ?? 0) === $filaId;
+    }
+
+    public function cambiarPestanaHistorialPagos(string $pestana): void
+    {
+        if (in_array($pestana, ['recibos', 'ordenes'], true)) {
+            $this->pestanaHistorialPagos = $pestana;
+        }
+    }
+
+    public function getOrdenesPagoProperty(): array
+    {
+        if (
+            ! static::canAccess()
+            || ! $this->student_id
+            || ! $this->sede_id
+            || ! $this->periodo_lectivo_id
+        ) {
+            return [];
+        }
+
+        return OrdenPago::query()
+            ->whereHas('detalles', function ($query) {
+                $query
+                    ->where('student_id', $this->student_id)
+                    ->where('sede_id', $this->sede_id)
+                    ->where('periodo_lectivo_id', $this->periodo_lectivo_id);
+            })
+            ->with('detalles')
+            ->latest()
+            ->orderByDesc('id')
+            ->get()
+            ->map(function (OrdenPago $orden) {
+                return [
+                    'id' => $orden->id,
+                    'referencia' => $orden->referencia,
+                    'fecha' => $orden->created_at?->format('d/m/Y h:i a'),
+                    'metodo_pago' => strtoupper($orden->metodo_pago),
+                    'total' => (float) $orden->total,
+                    'estado' => $orden->estado,
+
+                    'varios_estudiantes' => $orden->detalles
+                        ->pluck('student_id')
+                        ->unique()
+                        ->count() > 1,
+
+                    'cancelable' =>
+                        $orden->estado === 'pendiente'
+                        && $orden->confirmada_en === null
+                        && $orden->detalles->isNotEmpty()
+                        && $orden->detalles->every(
+                            fn ($detalle) =>
+                                $detalle->estado === 'pendiente'
+                                && $detalle->aplicacion_pago_id === null
+                        ),
+                ];
+            })
+            ->toArray();
+    }
+
+    public function cancelarOrdenPago(int $ordenId): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        try {
+            $contexto = $this->obtenerContextoImportacionBancaria();
+
+            app(OrdenPagoService::class)->cancelarOrden(
+                ordenId: $ordenId,
+                studentId: (int) $this->student_id,
+                sedeId: $contexto['sede_id'],
+                periodoLectivoId: $contexto['periodo_lectivo_id'],
+            );
+
+            Notification::make()
+                ->title('Orden de pago cancelada')
+                ->body('Las obligaciones podrán seleccionarse nuevamente en el portal del acudiente.')
+                ->success()
+                ->send();
+
+        } catch (ValidationException $exception) {
+            Notification::make()
+                ->title('No fue posible cancelar la orden')
+                ->body(
+                    collect($exception->errors())
+                        ->flatten()
+                        ->first()
+                )
+                ->warning()
+                ->send();
+
+        } catch (Throwable $exception) {
+            report($exception);
+
+            Notification::make()
+                ->title('No fue posible cancelar la orden')
+                ->danger()
+                ->send();
+        }
     }
 
     public function cargarHistorialPagos(

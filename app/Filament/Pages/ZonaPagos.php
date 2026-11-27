@@ -389,7 +389,6 @@ class ZonaPagos extends Page
                         ',',
                         '.'
                     )
-                    . '. Será dirigido al portal de pagos.'
                 )
                 ->success()
                 ->send();
@@ -668,6 +667,7 @@ class ZonaPagos extends Page
                 'user_id',
                 (int) auth()->id()
             )
+            ->where('estado', '!=', 'cancelada')
             ->with([
                 'detalles.estudiante',
             ])

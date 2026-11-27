@@ -4825,6 +4825,35 @@
                     </button>
                 </div>
 
+
+                <div class="pagos-tabs">
+
+                    <button
+                        type="button"
+                        wire:click="cambiarPestanaHistorialPagos('recibos')"
+                        class="pagos-tab {{ $pestanaHistorialPagos === 'recibos' ? 'pagos-tab-active' : '' }}"
+                        style="font-size: 12.5px;"
+                    >
+                        Recibos de pago
+                    </button>
+
+                    <button
+                        type="button"
+                        wire:click="cambiarPestanaHistorialPagos('ordenes')"
+                        class="pagos-tab {{ $pestanaHistorialPagos === 'ordenes' ? 'pagos-tab-active' : '' }}"
+                        style="font-size: 12.5px;"
+                    >
+                        Órdenes de pago
+                    </button>
+
+                </div>
+
+                @if($pestanaHistorialPagos === 'recibos')
+
+
+
+
+
                 {{-- Filtros rápidos --}}
                 <div class="pagos-history-filters">
 
@@ -5091,6 +5120,7 @@
                     </strong>
                 </div>
 
+
                 <div class="pagos-history-summary-row">
                     <span>Descuentos</span>
 
@@ -5116,6 +5146,126 @@
                         ) }}
                     </strong>
                 </div>
+
+
+
+
+                @else
+
+                    <div class="pagos-history-scroll">
+
+                        <table class="pagos-table pagos-history-table">
+
+                            <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Referencia</th>
+                                    <th>Método</th>
+                                    <th>Total orden</th>
+                                    <th>Estado</th>
+                                    <th>Acc.</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+
+                                @forelse($this->ordenesPago as $orden)
+
+                                    <tr wire:key="orden-administrativa-{{ $orden['id'] }}">
+
+                                        <td>{{ $orden['fecha'] }}</td>
+
+                                        <td>
+                                            <strong>{{ $orden['referencia'] }}</strong>
+
+                                            @if($orden['varios_estudiantes'])
+                                                <div style="font-size: 11px; color: #64748b;">
+                                                    Varios estudiantes
+                                                </div>
+                                            @endif
+                                        </td>
+
+                                        <td>{{ $orden['metodo_pago'] }}</td>
+
+                                        <td>
+                                            <strong>
+                                                $ {{ number_format($orden['total'], 0, ',', '.') }}
+                                            </strong>
+                                        </td>
+
+                                        <td>
+                                            <span style="
+                                                display: inline-block;
+                                                padding: 3px 8px;
+                                                border-radius: 12px;
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                background: {{ match($orden['estado']) {
+                                                    'pendiente' => '#fef3c7',
+                                                    'confirmada', 'aprobada' => '#dcfce7',
+                                                    'cancelada', 'anulada' => '#fee2e2',
+                                                    default => '#f1f5f9',
+                                                } }};
+                                                color: {{ match($orden['estado']) {
+                                                    'pendiente' => '#92400e',
+                                                    'confirmada', 'aprobada' => '#166534',
+                                                    'cancelada', 'anulada' => '#b91c1c',
+                                                    default => '#475569',
+                                                } }};
+                                            ">
+                                                {{ ucfirst($orden['estado']) }}
+                                            </span>
+                                        </td>
+
+                                        <td>
+                                            @if($orden['cancelable'])
+
+                                                <button
+                                                    type="button"
+                                                    wire:click="cancelarOrdenPago({{ $orden['id'] }})"
+                                                    wire:confirm="¿Desea cancelar esta orden completa? Las obligaciones quedarán disponibles nuevamente para el acudiente."
+                                                    wire:loading.attr="disabled"
+                                                    style="
+                                                        color: #dc2626;
+                                                        font-size: 12px;
+                                                        font-weight: 600;
+                                                        white-space: nowrap;
+                                                    "
+                                                >
+                                                    Cancelar
+                                                </button>
+
+                                            @else
+                                                <span style="color: #94a3b8;">—</span>
+                                            @endif
+                                        </td>
+
+                                    </tr>
+
+                                @empty
+
+                                    <tr>
+                                        <td
+                                            colspan="6"
+                                            style="text-align: center; padding: 24px; color: #64748b;"
+                                        >
+                                            @if($student_id)
+                                                No hay órdenes de pago registradas.
+                                            @else
+                                                Seleccione un estudiante para consultar sus órdenes de pago.
+                                            @endif
+                                        </td>
+                                    </tr>
+
+                                @endforelse
+
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+                @endif
 
 
 

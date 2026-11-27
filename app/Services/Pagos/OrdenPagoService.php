@@ -327,6 +327,72 @@ class OrdenPagoService
         });
     }
 
+
+    public function cancelarOrden(
+        int $ordenId,
+        int $studentId,
+        int $sedeId,
+        int $periodoLectivoId
+    ): void {
+        DB::transaction(function () use (
+            $ordenId,
+            $studentId,
+            $sedeId,
+            $periodoLectivoId
+        ) {
+            $orden = OrdenPago::query()
+                ->whereKey($ordenId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $detalles = $orden->detalles()
+                ->lockForUpdate()
+                ->get();
+
+            $perteneceAlEstudiante = $detalles->contains(
+                fn ($detalle) =>
+                    (int) $detalle->student_id === $studentId
+                    && (int) $detalle->sede_id === $sedeId
+                    && (int) $detalle->periodo_lectivo_id === $periodoLectivoId
+            );
+
+            if (! $perteneceAlEstudiante) {
+                throw ValidationException::withMessages([
+                    'orden' => 'La orden no pertenece al estudiante seleccionado.',
+                ]);
+            }
+
+            if (
+                $orden->estado !== 'pendiente'
+                || $orden->confirmada_en !== null
+                || $detalles->isEmpty()
+            ) {
+                throw ValidationException::withMessages([
+                    'orden' => 'Solo se pueden cancelar órdenes pendientes.',
+                ]);
+            }
+
+            $tienePagos = $detalles->contains(
+                fn ($detalle) =>
+                    $detalle->aplicacion_pago_id !== null
+                    || $detalle->estado !== 'pendiente'
+            );
+
+            if ($tienePagos) {
+                throw ValidationException::withMessages([
+                    'orden' => 'La orden tiene pagos aplicados o detalles procesados y no puede cancelarse.',
+                ]);
+            }
+
+            $orden->detalles()->update([
+                'estado' => 'cancelado',
+            ]);
+
+            $orden->update([
+                'estado' => 'cancelada',
+            ]);
+        }, 3);
+    }
     /**
      * Convierte un decimal monetario a centavos sin utilizar float.
      *

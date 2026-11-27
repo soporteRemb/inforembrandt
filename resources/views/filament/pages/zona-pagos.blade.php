@@ -289,6 +289,30 @@
             text-align: right;
         }
 
+        .zp-student-total {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 14px;
+            background: #f8fafc;
+            border-top: 1px solid #e5e7eb;
+            font-size: 14px;
+            font-weight: 700;
+            color: #111827;
+        }
+
+        .zp-student-total-value {
+            font-size: 17px;
+            font-weight: 800;
+            color: #b91c1c;
+            white-space: nowrap;
+        }
+
+        .zp-student-total-value.zp-total-zero {
+            color: #15803d;
+        }
+
         /*
         |--------------------------------------------------------------------------
         | CHECKBOX ROJO
@@ -1370,9 +1394,22 @@
 
                         @endif
 
-                    </div>
+                        <div class="zp-student-total">
+                            <span>Total deuda</span>
 
-                @empty
+                            <span class="zp-student-total-value {{ ($estudiante['total_pendiente'] ?? 0) <= 0 ? 'zp-total-zero' : '' }}">
+                                $ {{ number_format(
+                                    (float) ($estudiante['total_pendiente'] ?? 0),
+                                    0,
+                                    ',',
+                                    '.'
+                                ) }}
+                            </span>
+                        </div>
+
+                        </div>
+
+                        @empty
 
                     <div class="zp-card zp-empty">
                         No se encontraron estudiantes u obligaciones disponibles para esta cuenta familiar.
