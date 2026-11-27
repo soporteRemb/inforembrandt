@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Models\OrdenPago;
 use App\Services\Pagos\OrdenPagoService;
 use App\Services\Pagos\ZonaPagosService;
+use App\Services\Pagos\HistorialPagosAcudienteService;
 
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -448,15 +449,9 @@ class ZonaPagos extends Page
     private function cargarPagosRecientes(): void
     {
         $this->pagosRecientes =
-            $this->consultaOrdenesUsuario()
-                ->limit(3)
-                ->get()
-                ->map(
-                    fn (OrdenPago $orden) =>
-                        $this->transformarOrden(
-                            $orden
-                        )
-                )
+            $this->obtenerHistorialUnificado()
+                ->take(3)
+                ->values()
                 ->toArray();
     }
 
@@ -469,18 +464,10 @@ class ZonaPagos extends Page
     public function abrirHistorialPagos(): void
     {
         $this->historialPagos =
-            $this->consultaOrdenesUsuario()
-                ->get()
-                ->map(
-                    fn (OrdenPago $orden) =>
-                        $this->transformarOrden(
-                            $orden
-                        )
-                )
+            $this->obtenerHistorialUnificado()
                 ->toArray();
 
-        $this->mostrarHistorialPagos =
-            true;
+        $this->mostrarHistorialPagos = true;
     }
 
     public function cerrarHistorialPagos(): void
@@ -489,8 +476,77 @@ class ZonaPagos extends Page
             false;
     }
 
-    public function abrirDetallePago(int $ordenId): void
+    private function obtenerHistorialUnificado(): \Illuminate\Support\Collection
     {
+        $recibos = app(
+            HistorialPagosAcudienteService::class
+        )->obtenerRecibos(
+            (int) auth()->id()
+        );
+
+        $ordenes = $this->consultaOrdenesUsuario()
+            ->get()
+            ->filter(function (OrdenPago $orden) {
+                if (! in_array(
+                    $orden->estado,
+                    ['confirmada', 'aprobada'],
+                    true
+                )) {
+                    return true;
+                }
+
+                return $orden->detalles->isEmpty()
+                    || ! $orden->detalles->every(
+                        fn ($detalle) =>
+                            $detalle->aplicacion_pago_id !== null
+                    );
+            })
+            ->map(
+                fn (OrdenPago $orden) =>
+                    $this->transformarOrden($orden)
+            );
+
+        return $recibos
+            ->concat($ordenes)
+            ->sortByDesc('fecha_ordenamiento')
+            ->values();
+    }
+
+    public function abrirDetallePago(
+        int $ordenId,
+        string $tipo = 'orden'
+    ): void {
+        if ($tipo === 'recibo') {
+            $detalle = app(
+                HistorialPagosAcudienteService::class
+            )->obtenerDetalle(
+                (int) auth()->id(),
+                $ordenId
+            );
+
+            if (! $detalle) {
+                Notification::make()
+                    ->title('Recibo no disponible')
+                    ->body(
+                        'No fue posible consultar el recibo de pago.'
+                    )
+                    ->warning()
+                    ->send();
+
+                return;
+            }
+
+            $this->detallePago = $detalle;
+
+            $this->mostrarDetallePago = true;
+
+            return;
+        }
+
+        if ($tipo !== 'orden') {
+            return;
+        }
+
         $orden = $this->consultaOrdenesUsuario()
             ->whereKey($ordenId)
             ->first();
@@ -561,6 +617,8 @@ class ZonaPagos extends Page
             ->toArray();
 
         $this->detallePago = [
+            'tipo' => 'orden',
+
             'id' =>
                 $orden->id,
 
@@ -653,6 +711,11 @@ class ZonaPagos extends Page
         return [
             'id' =>
                 $orden->id,
+
+            'tipo' => 'orden',
+
+            'fecha_ordenamiento' =>
+                $orden->created_at?->timestamp ?? 0,
 
             'fecha' =>
                 $orden->created_at

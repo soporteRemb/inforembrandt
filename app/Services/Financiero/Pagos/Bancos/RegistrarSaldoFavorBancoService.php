@@ -30,6 +30,7 @@ class RegistrarSaldoFavorBancoService
         int $registradoPor,
         Carbon $fechaPago,
         string $noPago,
+        Carbon $fechaBancaria,
     ): array {
         $valor = round($valor, 2);
 
@@ -59,6 +60,7 @@ class RegistrarSaldoFavorBancoService
             $registradoPor,
             $fechaPago,
             $noPago,
+            $fechaBancaria,
         ) {
             /*
             |--------------------------------------------------------------------------
@@ -133,7 +135,7 @@ class RegistrarSaldoFavorBancoService
                 'forma_pago_id' => $formaPagoId,
                 'valor' => $valor,
                 'numero_referencia' => $noPago,
-                'fecha_consignacion' => $fechaPago->toDateString(),
+                'fecha_consignacion' => $fechaBancaria->toDateString(),
             ]);
 
             /*

@@ -3,13 +3,15 @@
 namespace App\Services\Financiero\Pagos\Bancos;
 
 use Illuminate\Support\Facades\DB;
-use Carbon\Carbon;
 use DomainException;
 
 class IdentificarEstudianteBancoService
 {
-    public function identificar(array $registro): object
-    {
+    public function identificar(
+        array $registro,
+        int $sedeId,
+        int $periodoLectivoId
+    ): object {
         $codigo = ltrim(
             trim((string) $registro['campo1']),
             '0'
@@ -23,8 +25,6 @@ class IdentificarEstudianteBancoService
             (string) $registro['campo2']
         );
 
-        $fechaPago = Carbon::parse($registro['fecha']);
-
         if ($codigo === '') {
             throw new DomainException(
                 'Código institucional inválido.'
@@ -33,7 +33,7 @@ class IdentificarEstudianteBancoService
 
         /*
         |--------------------------------------------------------------------------
-        | Identificar la sede
+        | Validar sede del banco contra el contexto seleccionado
         |--------------------------------------------------------------------------
         */
 
@@ -50,9 +50,33 @@ class IdentificarEstudianteBancoService
 
         $sede = $sedes->first();
 
+        if ((int) $sede->id !== $sedeId) {
+            throw new DomainException(
+                'La sede del archivo bancario no coincide '
+                . 'con la sede seleccionada.'
+            );
+        }
+
         /*
         |--------------------------------------------------------------------------
-        | Identificar al estudiante en todos sus periodos
+        | Validar periodo lectivo seleccionado
+        |--------------------------------------------------------------------------
+        */
+
+        $periodo = DB::table('periodos_lectivos')
+            ->where('id', $periodoLectivoId)
+            ->where('sede_id', $sedeId)
+            ->first();
+
+        if (! $periodo) {
+            throw new DomainException(
+                'El periodo lectivo seleccionado no es válido.'
+            );
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Identificar al estudiante en sus diferentes periodos
         |--------------------------------------------------------------------------
         */
 
@@ -63,8 +87,8 @@ class IdentificarEstudianteBancoService
                 '=',
                 'e.periodo_lectivo_id'
             )
-            ->where('e.sede_id', $sede->id)
-            ->where('p.sede_id', $sede->id)
+            ->where('e.sede_id', $sedeId)
+            ->where('p.sede_id', $sedeId)
             ->where('e.codigo', $codigo)
             ->where('e.documento', $documento)
             ->select(
@@ -78,16 +102,33 @@ class IdentificarEstudianteBancoService
             )
             ->get();
 
-        if ($estudiantes->isEmpty()) {
+        $coincidencias = $estudiantes
+            ->filter(fn ($e) =>
+                (int) $e->periodo_lectivo_id
+                    === $periodoLectivoId
+            )
+            ->values();
+
+        if ($coincidencias->isEmpty()) {
             throw new DomainException(
-                'No se encontró un estudiante que coincida '
-                . 'con el código, documento y sede del banco.'
+                'No se encontró al estudiante en el periodo '
+                . 'lectivo seleccionado: '
+                . $periodo->nombre . '.'
             );
         }
 
+        if ($coincidencias->count() !== 1) {
+            throw new DomainException(
+                'Existe más de una coincidencia del estudiante '
+                . 'en el periodo lectivo seleccionado.'
+            );
+        }
+
+        $estudiante = $coincidencias->first();
+
         /*
         |--------------------------------------------------------------------------
-        | Buscar órdenes pendientes compatibles con el pago
+        | Detectar órdenes pendientes en diferentes periodos
         |--------------------------------------------------------------------------
         */
 
@@ -102,11 +143,13 @@ class IdentificarEstudianteBancoService
                 'd.student_id',
                 $estudiantes->pluck('id')
             )
-            ->where('d.sede_id', $sede->id)
-            ->where('o.estado', 'pendiente')
+            ->where('d.sede_id', $sedeId)
+            ->whereIn('o.estado', [
+                'pendiente',
+                'procesando',
+            ])
             ->where('d.estado', 'pendiente')
             ->where('o.metodo_pago', 'pse')
-            ->where('o.created_at', '<=', $fechaPago)
             ->select(
                 'd.student_id',
                 'd.periodo_lectivo_id'
@@ -114,51 +157,47 @@ class IdentificarEstudianteBancoService
             ->distinct()
             ->get();
 
-        if ($ordenes->count() > 1) {
+        $ordenesOtrosPeriodos = $ordenes
+            ->filter(fn ($orden) =>
+                (int) $orden->periodo_lectivo_id
+                    !== $periodoLectivoId
+            );
+
+        if ($ordenesOtrosPeriodos->isNotEmpty()) {
+            $periodosOtros = DB::table('periodos_lectivos')
+                ->whereIn(
+                    'id',
+                    $ordenesOtrosPeriodos
+                        ->pluck('periodo_lectivo_id')
+                        ->unique()
+                )
+                ->pluck('nombre')
+                ->implode(', ');
+
             throw new DomainException(
-                'Existen órdenes pendientes en distintos '
-                . 'periodos lectivos.'
+                'Conflicto de periodo lectivo. '
+                . 'Periodo seleccionado: '
+                . $periodo->nombre
+                . '. El estudiante tiene órdenes pendientes '
+                . 'o en procesamiento en otro periodo: '
+                . $periodosOtros
+                . '. Verifique antes de importar.'
             );
         }
 
-        if ($ordenes->count() === 1) {
-            $orden = $ordenes->first();
+        $ordenInconsistente = $ordenes->contains(
+            fn ($orden) =>
+                (int) $orden->student_id
+                    !== (int) $estudiante->id
+        );
 
-            $estudiante = $estudiantes->first(
-                fn ($e) =>
-                    (int) $e->id === (int) $orden->student_id
-                    && (int) $e->periodo_lectivo_id
-                        === (int) $orden->periodo_lectivo_id
-            );
-
-            if (! $estudiante) {
-                throw new DomainException(
-                    'El periodo de la orden no coincide '
-                    . 'con el estudiante.'
-                );
-            }
-
-            return $estudiante;
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Sin órdenes: identificar por año del pago bancario
-        |--------------------------------------------------------------------------
-        */
-
-        $coincidencias = $estudiantes->filter(
-            fn ($e) =>
-                (string) $e->periodo === (string) $fechaPago->year
-        )->values();
-
-        if ($coincidencias->count() !== 1) {
+        if ($ordenInconsistente) {
             throw new DomainException(
-                'No fue posible determinar inequívocamente '
-                . 'el periodo lectivo del pago.'
+                'La orden de pago no coincide con el '
+                . 'estudiante del periodo seleccionado.'
             );
         }
 
-        return $coincidencias->first();
+        return $estudiante;
     }
 }

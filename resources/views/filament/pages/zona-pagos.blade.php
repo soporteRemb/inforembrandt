@@ -639,12 +639,16 @@
             font-weight: 700;
         }
 
+        .zp-status-confirmada,
+        .zp-status-confirmado,
         .zp-status-aprobada {
             background: #dcfce7;
             color: #166534;
             border: 1px solid #86efac;
         }
 
+        .zp-status-parcial,
+        .zp-status-anulada_parcialmente,
         .zp-status-pendiente,
         .zp-status-procesando {
             background: #fef3c7;
@@ -652,6 +656,8 @@
             border: 1px solid #fde68a;
         }
 
+        .zp-status-anulado,
+        .zp-status-anulada,
         .zp-status-rechazada,
         .zp-status-cancelada,
         .zp-status-expirada {
@@ -1226,6 +1232,7 @@
 
                                     <span class="zp-course">
                                         · {{ $estudiante['curso'] ?? '-' }}
+                                        · Periodo {{ $estudiante['periodo_lectivo'] ?? '-' }}
                                     </span>
                                 </div>
 
@@ -1351,8 +1358,14 @@
 
                         @else
 
-                            <div class="zp-empty">
-                                Este estudiante no tiene obligaciones pendientes.
+                            <div class="zp-empty" style="color: #15803d;">
+                                <div style="font-weight: 600;">
+                                    El estudiante se encuentra al día.
+                                </div>
+
+                                <div style="font-size: 12px; margin-top: 4px;">
+                                    No tiene obligaciones pendientes de pago.
+                                </div>
                             </div>
 
                         @endif
@@ -1562,7 +1575,7 @@
                                 <thead>
                                     <tr>
                                         <th>Fecha</th>
-                                        <th>Orden</th>
+                                        <th>Referencia</th>
                                         <th>Estudiantes</th>
                                         <th>Método</th>
                                         <th>Total</th>
@@ -1581,6 +1594,13 @@
 
                                             $textoEstado =
                                                 match ($estado) {
+                                                    'confirmado' => 'Confirmado',
+                                                    'anulado' => 'Anulado',
+                                                    'anulada' => 'Anulado',
+                                                    'parcial' => 'Parcial',
+                                                    'anulada_parcialmente' => 'Anulado parcialmente',
+                                                    'confirmada' =>
+                                                        'Pago confirmado',
                                                     'aprobada' =>
                                                         'Pago confirmado',
 
@@ -1605,7 +1625,7 @@
                                         @endphp
 
                                         <tr
-                                            wire:click="abrirDetallePago({{ $pago['id'] }})"
+                                            wire:click="abrirDetallePago({{ $pago['id'] }}, '{{ $pago['tipo'] ?? 'orden' }}')"
                                             class="zp-payment-clickable"
                                         >
                                             <td>
@@ -1667,6 +1687,11 @@
 
                                 $textoEstado =
                                     match ($estado) {
+                                        'confirmado' => 'Confirmado',
+                                        'anulado' => 'Anulado',
+                                        'anulada' => 'Anulado',
+                                        'parcial' => 'Parcial',
+                                        'anulada_parcialmente' => 'Anulado parcialmente',
                                         'aprobada' =>
                                             'Pago confirmado',
 
@@ -1692,7 +1717,7 @@
 
                             <div
                                 class="zp-payment-card zp-payment-clickable"
-                                wire:click="abrirDetallePago({{ $pago['id'] }})"
+                                wire:click="abrirDetallePago({{ $pago['id'] }}, '{{ $pago['tipo'] ?? 'orden' }}')"
                             >
 
                                 <div class="zp-payment-card-top">
@@ -1713,7 +1738,7 @@
                                 </div>
 
                                 <div class="zp-payment-card-reference">
-                                    Orden {{ $pago['referencia'] }}
+                                    {{ ($pago['tipo'] ?? 'orden') === 'orden' ? 'Orden ' : '' }}{{ $pago['referencia'] }}
                                 </div>
 
                                 <div class="zp-payment-card-row">
@@ -1802,7 +1827,7 @@
                 <div class="zp-modal-header">
 
                     <div class="zp-modal-title">
-                        Historial de pagos digitales
+                        Historial de pagos
                     </div>
 
                     <button
@@ -1830,7 +1855,7 @@
                                     <thead>
                                         <tr>
                                             <th>Fecha</th>
-                                            <th>Orden</th>
+                                            <th>Referencia</th>
                                             <th>Estudiantes</th>
                                             <th>Método</th>
                                             <th>Total</th>
@@ -1849,6 +1874,11 @@
 
                                                 $textoEstado =
                                                     match ($estado) {
+                                                        'confirmado' => 'Confirmado',
+                                                        'anulado' => 'Anulado',
+                                                        'anulada' => 'Anulado',
+                                                        'parcial' => 'Parcial',
+                                                        'anulada_parcialmente' => 'Anulado parcialmente',
                                                         'aprobada' =>
                                                             'Pago confirmado',
 
@@ -1873,7 +1903,7 @@
                                             @endphp
 
                                             <tr
-                                                wire:click="abrirDetallePago({{ $pago['id'] }})"
+                                                wire:click="abrirDetallePago({{ $pago['id'] }}, '{{ $pago['tipo'] ?? 'orden' }}')"
                                                 class="zp-payment-clickable"
                                             >
 
@@ -1937,6 +1967,11 @@
 
                                     $textoEstado =
                                         match ($estado) {
+                                            'confirmado' => 'Confirmado',
+                                            'anulado' => 'Anulado',
+                                            'anulada' => 'Anulado',
+                                            'parcial' => 'Parcial',
+                                            'anulada_parcialmente' => 'Anulado parcialmente',
                                             'aprobada' =>
                                                 'Pago confirmado',
 
@@ -1962,7 +1997,7 @@
 
                                 <div
                                     class="zp-payment-card zp-payment-clickable"
-                                    wire:click="abrirDetallePago({{ $pago['id'] }})"
+                                    wire:click="abrirDetallePago({{ $pago['id'] }}, '{{ $pago['tipo'] ?? 'orden' }}')"
                                 >
 
                                     <div class="zp-payment-card-top">
@@ -1983,7 +2018,7 @@
                                     </div>
 
                                     <div class="zp-payment-card-reference">
-                                        Orden {{ $pago['referencia'] }}
+                                        {{ ($pago['tipo'] ?? 'orden') === 'orden' ? 'Orden ' : '' }}{{ $pago['referencia'] }}
                                     </div>
 
                                     <div class="zp-payment-card-row">
@@ -2064,6 +2099,11 @@
     {{-- MODAL DETALLE DEL PAGO --}}
     @if($mostrarDetallePago)
 
+        @php
+            $esRecibo =
+                ($detallePago['tipo'] ?? 'orden') === 'recibo';
+        @endphp
+
         <div
             class="zp-modal-backdrop"
             wire:click.self="cerrarDetallePago"
@@ -2081,7 +2121,7 @@
 
                         @if(! empty($detallePago['referencia']))
                             <div class="zp-detail-reference">
-                                Orden {{ $detallePago['referencia'] }}
+                                {{ $esRecibo ? '' : 'Orden ' }}{{ $detallePago['referencia'] }}
                             </div>
                         @endif
 
@@ -2107,6 +2147,11 @@
 
                         $textoEstadoDetalle =
                             match ($estadoDetalle) {
+                                'confirmado' => 'Confirmado',
+                                'anulado' => 'Anulado',
+                                'anulada' => 'Anulado',
+                                'parcial' => 'Parcial',
+                                'anulada_parcialmente' => 'Anulado parcialmente',
                                 'aprobada' =>
                                     'Pago confirmado',
 
@@ -2182,7 +2227,7 @@
                             <div class="zp-detail-summary-item">
 
                                 <div class="zp-detail-summary-label">
-                                    Total solicitado
+                                    {{ $esRecibo ? 'Total recibido' : 'Total solicitado' }}
                                 </div>
 
                                 <div class="zp-detail-total">
@@ -2197,13 +2242,35 @@
                                     ) }}
                                 </div>
 
+                                @if(
+                                    $esRecibo
+                                    && in_array(
+                                        $estadoDetalle,
+                                        ['anulado', 'anulada_parcialmente'],
+                                        true
+                                    )
+                                )
+                                    <div style="font-size: 12px; margin-top: 5px;">
+                                        Valor vigente:
+
+                                        <strong>
+                                            $ {{ number_format(
+                                                (float) ($detallePago['total_vigente'] ?? 0),
+                                                0,
+                                                ',',
+                                                '.'
+                                            ) }}
+                                        </strong>
+                                    </div>
+                                @endif
+
                             </div>
 
-                        </div>
+                            </div>
 
-                        <div class="zp-detail-section-title">
-                            Conceptos seleccionados
-                        </div>
+                            <div class="zp-detail-section-title">
+                                {{ $esRecibo ? 'Conceptos pagados' : 'Conceptos seleccionados' }}
+                            </div>
 
                         <div class="zp-detail-list">
 
@@ -2216,46 +2283,78 @@
 
                                     <div class="zp-detail-item-header">
 
-                                        <div>
+                                    <div>
 
-                                            <div class="zp-detail-student">
-                                                {{ $detalle['estudiante'] }}
-                                            </div>
+                                        <div class="zp-detail-student">
+                                            {{ $detalle['estudiante'] }}
+                                        </div>
 
-                                            <div class="zp-detail-concept">
+                                        <div class="zp-detail-concept">
 
-                                                {{ $detalle['concepto'] }}
+                                            {{ $detalle['concepto'] }}
 
-                                                @if(! empty($detalle['mes']))
-                                                    · {{ $detalle['mes'] }}
-                                                @endif
-
-                                            </div>
+                                            @if(! empty($detalle['mes']))
+                                                · {{ $detalle['mes'] }}
+                                            @endif
 
                                         </div>
 
-                                        <div class="zp-detail-item-value">
+                                        @if($esRecibo)
 
-                                            $ {{ number_format(
-                                                (float) (
-                                                    $detalle['valor_a_pagar']
-                                                    ?? 0
-                                                ),
-                                                0,
-                                                ',',
-                                                '.'
-                                            ) }}
+                                            @if(($detalle['estado'] ?? '') === 'anulado')
+                                                <div style="font-size: 12px; color: #dc2626; font-weight: 600;">
+                                                    Concepto anulado
+                                                </div>
+                                            @endif
 
-                                        </div>
+                                            @if(($detalle['descuento'] ?? 0) > 0)
+                                                <div style="font-size: 12px; color: #15803d;">
+                                                    Descuento: $ {{ number_format(
+                                                        $detalle['descuento'],
+                                                        0,
+                                                        ',',
+                                                        '.'
+                                                    ) }}
+                                                </div>
+                                            @endif
+
+                                            @if(($detalle['saldo_favor_generado'] ?? 0) > 0)
+                                                <div style="font-size: 12px; color: #15803d;">
+                                                    Saldo a favor: $ {{ number_format(
+                                                        $detalle['saldo_favor_generado'],
+                                                        0,
+                                                        ',',
+                                                        '.'
+                                                    ) }}
+                                                </div>
+                                            @endif
+
+                                        @endif
 
                                     </div>
+
+                                    <div class="zp-detail-item-value">
+
+                                        $ {{ number_format(
+                                            (float) (
+                                                $detalle['valor_a_pagar']
+                                                ?? 0
+                                            ),
+                                            0,
+                                            ',',
+                                            '.'
+                                        ) }}
+
+                                    </div>
+
+                                </div>
 
                                 </div>
 
                             @empty
 
                                 <div class="zp-empty">
-                                    No se encontraron conceptos para esta orden.
+                                    No se encontraron conceptos para este registro.
                                 </div>
 
                             @endforelse
@@ -2263,7 +2362,8 @@
                         </div>
 
                         @if(
-                            in_array(
+                            ! $esRecibo
+                            && in_array(
                                 $estadoDetalle,
                                 ['pendiente', 'procesando'],
                                 true

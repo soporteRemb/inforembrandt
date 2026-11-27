@@ -16,7 +16,9 @@ class ImportarPagosBancoService
 
     public function importar(
         array $registros,
-        int $registradoPor
+        int $registradoPor,
+        int $sedeId,
+        int $periodoLectivoId
     ): array {
         if ($registradoPor <= 0) {
             throw new DomainException(
@@ -90,6 +92,8 @@ class ImportarPagosBancoService
                 $pago = $this->conciliador->conciliar(
                     registro: $registro,
                     registradoPor: $registradoPor,
+                    sedeId: $sedeId,
+                    periodoLectivoId: $periodoLectivoId,
                 );
 
                 $resultado['procesados']++;

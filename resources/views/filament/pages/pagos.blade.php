@@ -4373,11 +4373,11 @@
 
 
                                 <div class="pagos-transaction-summary-row pagos-transaction-total">
-                                    <span>Total recibido</span>
+                                    <span>Total a recibir</span>
 
                                     <strong>
                                         $ {{ number_format(
-                                            $this->totalTransaccion,
+                                            $this->totalTransaccion + $this->valorComision,
                                             0,
                                             ',',
                                             '.'
@@ -4488,7 +4488,8 @@
 
                                     <td>
                                         $ {{ number_format(
-                                            $fila['valor_recibido'] ?? 0,
+                                            ($fila['valor_recibido'] ?? 0)
+                                                + ($fila['valor_comision'] ?? 0),
                                             0,
                                             ',',
                                             '.'
@@ -4577,6 +4578,10 @@
                 </div>
 
                 <div class="pagos-queue-summary">
+                    @php
+                        $totalComisionesCola = (float) collect($colaPagos)
+                            ->sum('valor_comision');
+                    @endphp
 
                     <div class="pagos-queue-summary-row">
                         <span>Subtotal recibido</span>
@@ -4604,6 +4609,21 @@
                         </strong>
                     </div>
 
+                    @if($totalComisionesCola > 0)
+                        <div class="pagos-queue-summary-row">
+                            <span>Comisión bancaria</span>
+
+                            <strong>
+                                $ {{ number_format(
+                                    $totalComisionesCola,
+                                    0,
+                                    ',',
+                                    '.'
+                                ) }}
+                            </strong>
+                        </div>
+                    @endif
+
                     @if($this->saldoFavorGeneradoCola > 0)
                         <div class="pagos-queue-summary-row">
                             <span>Saldo a favor generado</span>
@@ -4624,7 +4644,7 @@
 
                         <strong>
                             $ {{ number_format(
-                                $this->subtotalCola,
+                                $this->subtotalCola + $totalComisionesCola,
                                 0,
                                 ',',
                                 '.'
@@ -6952,6 +6972,50 @@
                             </div>
 
                             @if(!empty($vistaPreviaBancaria))
+                                <div style="
+                                    margin: 16px 0;
+                                    padding: 14px 16px;
+                                    border: 1px solid #dbe2ea;
+                                    border-radius: 8px;
+                                    background: #f8fafc;
+                                ">
+                                    <div style="
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        color: #64748b;
+                                        margin-bottom: 10px;
+                                    ">
+                                        Contexto de importación
+                                    </div>
+
+                                    <div style="
+                                        display: grid;
+                                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                                        gap: 16px;
+                                    ">
+                                        <div>
+                                            <div style="font-size: 12px; color: #64748b;">
+                                                Sede
+                                            </div>
+
+                                            <strong style="font-size: 18px; color: #1e293b;">
+                                                {{ $contextoImportacionBancaria['sede'] ?? '—' }}
+                                            </strong>
+                                        </div>
+
+                                        <div>
+                                            <div style="font-size: 12px; color: #64748b;">
+                                                Periodo lectivo
+                                            </div>
+
+                                            <strong style="font-size: 24px; color: #991b1b;">
+                                                {{ $contextoImportacionBancaria['periodo'] ?? '—' }}
+                                            </strong>
+                                        </div>
+                                    </div>
+                                </div>
+
+
 
                                 <div style="margin: 18px 0; font-size: 13px;">
                                     <strong>Filas leídas:</strong>
@@ -6960,7 +7024,7 @@
                                     &nbsp; | &nbsp;
 
                                     <strong>Registros válidos:</strong>
-                                    {{ count($vistaPreviaBancaria['registros']) }}
+                                    {{ $vistaPreviaBancaria['registros_validos_contexto'] ?? 0 }}
 
                                     &nbsp; | &nbsp;
 
@@ -7135,10 +7199,9 @@
                         <div
                             wire:loading
                             wire:target="confirmarImportacionBancaria"
-                            style="margin-top: 15px; color: #2563eb; font-weight: 700;"
+                            style="margin-top: 13px; color: #2563eb; font-weight: 600;"
                         >
                             Procesando pagos bancarios.
-                            Por favor, no cierre esta ventana.
                         </div>
 
                     </div>
@@ -7155,14 +7218,67 @@
                             {{ $importacionBancariaFinalizada ? 'Cerrar' : 'Cancelar' }}
                         </button>
 
+
                         @if(
                             !$importacionBancariaFinalizada
-                            && !empty($vistaPreviaBancaria['registros'])
+                            && !empty($vistaPreviaBancaria['inconsistencias_contexto'])
+                            && ($vistaPreviaBancaria['registros_validos_contexto'] ?? 0) > 0
+                        )
+                            <div style="
+                                width: 100%;
+                                padding: 14px;
+                                margin-bottom: 10px;
+                                border: 1px solid #fcd34d;
+                                border-radius: 8px;
+                                background: #fffbeb;
+                                color: #92400e;
+                                font-size: 13px;
+                            ">
+                                <strong style="display: block; margin-bottom: 6px;">
+                                    Verifique el periodo lectivo
+                                </strong>
+
+                                <p style="margin-bottom: 10px;">
+                                    Se encontraron inconsistencias en
+                                    la identificación de estudiantes, la sede o el
+                                    periodo lectivo.
+
+                                    Los registros con estas inconsistencias no
+                                    serán importados.
+                                </p>
+
+                                <label style="
+                                    display: flex;
+                                    align-items: center;
+                                    gap: 8px;
+                                    cursor: pointer;
+                                ">
+                                    <input
+                                        type="checkbox"
+                                        wire:model.live="confirmacionContextoBancario"
+                                    >
+
+                                    <span>
+                                        Confirmo que el periodo lectivo
+                                        {{ $contextoImportacionBancaria['periodo'] ?? '' }}
+                                        seleccionado es correcto.
+                                    </span>
+                                </label>
+                            </div>
+                        @endif
+
+                        @if(
+                            !$importacionBancariaFinalizada
+                            && ($vistaPreviaBancaria['registros_validos_contexto'] ?? 0) > 0
                         )
                             <button
                                 type="button"
                                 class="pagos-slideover-footer-button pagos-slideover-footer-button-primary"
                                 wire:click="confirmarImportacionBancaria"
+                                @disabled(
+                                    !empty($vistaPreviaBancaria['inconsistencias_contexto'])
+                                    && !$confirmacionContextoBancario
+                                )
                                 wire:loading.attr="disabled"
                                 wire:target="confirmarImportacionBancaria,previsualizarImportacionBancaria,archivoImportacionBancaria"
                             >

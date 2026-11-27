@@ -13,6 +13,7 @@ class OrdenPagoService
 {
     public function __construct(
         protected CalcularValorVigenteObligacionService $calculador,
+        protected ZonaPagosService $zonaPagosService,
     ) {
     }
     /**
@@ -96,53 +97,14 @@ class OrdenPagoService
                 ]);
             }
 
-            /*
-             * Obtenemos los estudiantes permitidos para esta cuenta familiar.
-             *
-             * Un mismo user puede estar asociado a varios registros guardian.
-             * Por eso reunimos todos los estudiantes vinculados a cualquiera
-             * de esos guardianes.
-             */
-            $studentIdsPermitidos = DB::table('guardians as g')
-                ->join(
-                    'guardian_student as gs',
-                    'gs.guardian_id',
-                    '=',
-                    'g.id'
-                )
-                ->where('g.user_id', $userId)
-                ->where('g.estado', 'activo')
-                ->where('gs.estado', 'activo')
-                ->pluck('gs.student_id')
-                ->unique()
-                ->values();
+            $estudiantesVisibles = $this->zonaPagosService
+                ->obtenerEstudiantesVisibles($userId)
+                ->keyBy('id');
 
-            /*
-             * Compatibilidad con registros donde guardians.student_id
-             * todavía tenga relación directa con el estudiante.
-             */
-            $studentIdsDirectos = DB::table('guardians as guardian')
-                ->where('guardian.user_id', $userId)
-                ->where('guardian.estado', 'activo')
-                ->whereNotNull('guardian.student_id')
-                ->whereNotExists(function ($query) {
-                    $query->selectRaw('1')
-                        ->from('guardian_student as relacion')
-                        ->whereColumn(
-                            'relacion.guardian_id',
-                            'guardian.id'
-                        );
-                })
-                ->pluck('guardian.student_id');
-
-            $studentIdsPermitidos = $studentIdsPermitidos
-                ->merge($studentIdsDirectos)
-                ->unique()
-                ->values();
-
-            if ($studentIdsPermitidos->isEmpty()) {
+            if ($estudiantesVisibles->isEmpty()) {
                 throw ValidationException::withMessages([
-                    'estudiantes' => 'La cuenta familiar no tiene estudiantes asociados.',
+                    'estudiantes' =>
+                        'La cuenta familiar no tiene estudiantes habilitados para realizar pagos.',
                 ]);
             }
 
@@ -169,13 +131,27 @@ class OrdenPagoService
             $totalCentavos = 0;
 
             foreach ($movimientos as $movimiento) {
+                $estudiante = $estudiantesVisibles->get(
+                    (int) $movimiento->student_id
+                );
+
                 if (
-                    !$studentIdsPermitidos->contains(
-                        (int) $movimiento->student_id
-                    )
+                    ! $estudiante
+                    || (int) $movimiento->sede_id
+                        !== (int) $estudiante->sede_id
+                    || (int) $movimiento->periodo_lectivo_id
+                        !== (int) $estudiante->periodo_lectivo_id
                 ) {
                     throw ValidationException::withMessages([
-                        'obligaciones' => 'Una de las obligaciones no pertenece a esta cuenta familiar.',
+                        'obligaciones' =>
+                            'Una de las obligaciones no pertenece al periodo lectivo habilitado para realizar pagos.',
+                    ]);
+                }
+
+                if ($movimiento->tipo_movimiento !== 'causacion') {
+                    throw ValidationException::withMessages([
+                        'obligaciones' =>
+                            'Uno de los movimientos seleccionados no corresponde a una obligación de pago.',
                     ]);
                 }
 

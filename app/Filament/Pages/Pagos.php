@@ -18,6 +18,7 @@ use App\Services\Financiero\Pagos\BuscarReciboGlobalService;
 use App\Services\Financiero\Pagos\ExportarArchivoPlanoBancarioService;
 use App\Services\Financiero\Pagos\Bancos\LeerArchivoBancoService;
 use App\Services\Financiero\Pagos\Bancos\ImportarPagosBancoService;
+use App\Services\Financiero\Pagos\Bancos\IdentificarEstudianteBancoService;
 use Livewire\Attributes\Locked;
 
 
@@ -228,6 +229,11 @@ class Pagos extends Page
     public ?string $hashArchivoBancario = null;
 
     #[Locked]
+    public array $contextoImportacionBancaria = [];
+
+    public bool $confirmacionContextoBancario = false;
+
+    #[Locked]
     public bool $importacionBancariaFinalizada = false;
 
     public string $exportacionMes = '';
@@ -265,6 +271,8 @@ class Pagos extends Page
         $this->vistaPreviaBancaria = [];
         $this->resultadoImportacionBancaria = [];
         $this->hashArchivoBancario = null;
+        $this->contextoImportacionBancaria = [];
+        $this->confirmacionContextoBancario = false;
         $this->importacionBancariaFinalizada = false;
 
         $this->mostrarModalImportacionBancaria = true;
@@ -278,6 +286,8 @@ class Pagos extends Page
         $this->vistaPreviaBancaria = [];
         $this->resultadoImportacionBancaria = [];
         $this->hashArchivoBancario = null;
+        $this->contextoImportacionBancaria = [];
+        $this->confirmacionContextoBancario = false;
         $this->importacionBancariaFinalizada = false;
 
         $this->resetValidation();
@@ -288,9 +298,95 @@ class Pagos extends Page
         $this->vistaPreviaBancaria = [];
         $this->resultadoImportacionBancaria = [];
         $this->hashArchivoBancario = null;
+        $this->contextoImportacionBancaria = [];
+        $this->confirmacionContextoBancario = false;
         $this->importacionBancariaFinalizada = false;
 
         $this->resetValidation();
+    }
+
+    protected function obtenerContextoImportacionBancaria(): array
+    {
+        $sedeId = (int) session('sede_id');
+        $anio = session('anio');
+
+        $periodo = \Illuminate\Support\Facades\DB::table(
+            'periodos_lectivos'
+        )
+            ->where('sede_id', $sedeId)
+            ->when(
+                $anio,
+                fn ($query) => $query->where(
+                    'nombre',
+                    (string) $anio
+                ),
+                fn ($query) => $query->where(
+                    'id',
+                    (int) session('periodo_lectivo_id')
+                )
+            )
+            ->first();
+
+        $sede = \Illuminate\Support\Facades\DB::table('sedes')
+            ->where('id', $sedeId)
+            ->where('activa', true)
+            ->first();
+
+        if (
+            ! $sede
+            || ! $periodo
+            || $sedeId !== (int) $this->sede_id
+            || (int) $periodo->id !== (int) $this->periodo_lectivo_id
+        ) {
+            throw new \DomainException(
+                'El contexto de sede o periodo lectivo ha cambiado. '
+                . 'Actualice la pantalla antes de importar.'
+            );
+        }
+
+        return [
+            'sede_id' => $sedeId,
+            'periodo_lectivo_id' => (int) $periodo->id,
+            'sede' => $sede->nombre,
+            'periodo' => $periodo->nombre,
+        ];
+    }
+
+    protected function validarContextoRegistrosBancarios(
+        array $lectura,
+        array $contexto
+    ): array {
+        $identificador = app(
+            IdentificarEstudianteBancoService::class
+        );
+
+        $validos = [];
+        $inconsistencias = [];
+
+        foreach ($lectura['registros'] as $registro) {
+            try {
+                $identificador->identificar(
+                    registro: $registro,
+                    sedeId: $contexto['sede_id'],
+                    periodoLectivoId: $contexto['periodo_lectivo_id'],
+                );
+
+                $validos[] = $registro;
+
+            } catch (\DomainException $e) {
+                $inconsistencias[] = [
+                    'fila' => $registro['fila'] ?? null,
+                    'no_pago' => $registro['no_pago'] ?? '',
+                    'tipo' => 'contexto',
+                    'motivo' => $e->getMessage(),
+                ];
+            }
+        }
+
+        return [
+            'validos' => $validos,
+            'inconsistencias' => $inconsistencias,
+        ];
     }
 
     public function previsualizarImportacionBancaria(): void
@@ -299,6 +395,8 @@ class Pagos extends Page
 
         $this->vistaPreviaBancaria = [];
         $this->hashArchivoBancario = null;
+        $this->contextoImportacionBancaria = [];
+        $this->confirmacionContextoBancario = false;
 
         $this->validate([
             'archivoImportacionBancaria' => [
@@ -316,6 +414,27 @@ class Pagos extends Page
             $resultado = app(
                 LeerArchivoBancoService::class
             )->leer($ruta);
+
+            $contexto = $this->obtenerContextoImportacionBancaria();
+
+            $validacion = $this->validarContextoRegistrosBancarios(
+                $resultado,
+                $contexto
+            );
+
+            $resultado['registros_validos_contexto'] = count(
+                $validacion['validos']
+            );
+
+            $resultado['inconsistencias_contexto'] =
+                $validacion['inconsistencias'];
+
+            $resultado['inconsistencias'] = array_merge(
+                $resultado['inconsistencias'] ?? [],
+                $validacion['inconsistencias']
+            );
+
+            $this->contextoImportacionBancaria = $contexto;
 
             $this->vistaPreviaBancaria = $resultado;
 
@@ -408,16 +527,79 @@ class Pagos extends Page
                 return;
             }
 
+            $contexto = $this->obtenerContextoImportacionBancaria();
+
+            if ($contexto !== $this->contextoImportacionBancaria) {
+                $this->vistaPreviaBancaria = [];
+                $this->hashArchivoBancario = null;
+                $this->contextoImportacionBancaria = [];
+                $this->confirmacionContextoBancario = false;
+
+                Notification::make()
+                    ->title('El contexto de importación ha cambiado.')
+                    ->body('Debe generar nuevamente la vista previa.')
+                    ->warning()
+                    ->send();
+
+                return;
+            }
+
             // Leer nuevamente el archivo original.
             $lectura = app(
                 LeerArchivoBancoService::class
             )->leer($ruta);
 
+            $validacion = $this->validarContextoRegistrosBancarios(
+                $lectura,
+                $contexto
+            );
+
+            if (
+                $validacion['inconsistencias']
+                !== ($this->vistaPreviaBancaria['inconsistencias_contexto'] ?? [])
+            ) {
+                $this->vistaPreviaBancaria = [];
+                $this->hashArchivoBancario = null;
+                $this->contextoImportacionBancaria = [];
+                $this->confirmacionContextoBancario = false;
+
+                Notification::make()
+                    ->title('Las condiciones de importación han cambiado.')
+                    ->body('Genere nuevamente la vista previa.')
+                    ->warning()
+                    ->send();
+
+                return;
+            }
+
+            if (
+                ! empty($validacion['inconsistencias'])
+                && ! $this->confirmacionContextoBancario
+            ) {
+                Notification::make()
+                    ->title('Debe confirmar el periodo lectivo.')
+                    ->warning()
+                    ->send();
+
+                return;
+            }
+
             $resultado = app(
                 ImportarPagosBancoService::class
             )->importar(
-                registros: $lectura['registros'],
+                registros: $validacion['validos'],
                 registradoPor: (int) auth()->id(),
+                sedeId: $contexto['sede_id'],
+                periodoLectivoId: $contexto['periodo_lectivo_id'],
+            );
+
+            $resultado['inconsistencias'] = array_merge(
+                $validacion['inconsistencias'],
+                $resultado['inconsistencias']
+            );
+
+            $resultado['omitidos'] += count(
+                $validacion['inconsistencias']
             );
 
             $inconsistenciasLectura = collect(

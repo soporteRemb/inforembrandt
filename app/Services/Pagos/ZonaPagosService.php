@@ -28,27 +28,15 @@ class ZonaPagosService
      */
     public function obtenerZonaPagos(int $userId): array
     {
-        $studentIds = $this->obtenerEstudiantesPermitidos($userId);
+        $estudiantes = $this->obtenerEstudiantesVisibles($userId);
 
-        if ($studentIds->isEmpty()) {
+        if ($estudiantes->isEmpty()) {
             return [
                 'estudiantes' => [],
                 'total_pendiente' => 0.0,
                 'cantidad_obligaciones' => 0,
             ];
         }
-
-        $estudiantes = Student::query()
-            ->with([
-                'course',
-            ])
-            ->whereIn('id', $studentIds)
-            ->where('estado', 'activo')
-            ->orderBy('primer_apellido')
-            ->orderBy('segundo_apellido')
-            ->orderBy('primer_nombre')
-            ->orderBy('segundo_nombre')
-            ->get();
 
         /*
          * Primero obtenemos todas las obligaciones reales utilizando
@@ -330,6 +318,9 @@ class ZonaPagosService
                     'periodo_lectivo_id' =>
                         (int) $estudiante->periodo_lectivo_id,
 
+                    'periodo_lectivo' =>
+                        $estudiante->periodoLectivo?->nombre,
+
                     'course_id' =>
                         $estudiante->course_id
                             ? (int) $estudiante->course_id
@@ -369,6 +360,62 @@ class ZonaPagosService
         ];
     }
 
+
+
+
+    public function obtenerEstudiantesVisibles(int $userId): Collection
+    {
+        $studentIds = $this->obtenerEstudiantesPermitidos($userId);
+
+        $estudiantes = Student::query()
+            ->with([
+                'course',
+                'periodoLectivo',
+            ])
+            ->whereIn('id', $studentIds)
+            ->where('estado', 'activo')
+            ->orderBy('primer_apellido')
+            ->orderBy('segundo_apellido')
+            ->orderBy('primer_nombre')
+            ->orderBy('segundo_nombre')
+            ->get();
+
+        $estudiantesConCausaciones = DB::table(
+            'movimientos_cartera_estudiante'
+        )
+            ->whereIn('student_id', $estudiantes->pluck('id'))
+            ->where('tipo_movimiento', 'causacion')
+            ->where('estado', 'activo')
+            ->distinct()
+            ->pluck('student_id')
+            ->map(fn ($id) => (int) $id);
+
+        return $estudiantes
+            ->groupBy(function (Student $estudiante) {
+                return trim((string) $estudiante->codigo) !== ''
+                    ? 'codigo:' . $estudiante->codigo
+                    : 'student:' . $estudiante->id;
+            })
+            ->map(function (Collection $registros) use (
+                $estudiantesConCausaciones
+            ) {
+                $ordenados = $registros
+                    ->sortBy([
+                        ['periodoLectivo.fecha_inicio', 'desc'],
+                        ['id', 'desc'],
+                    ])
+                    ->values();
+
+                return $ordenados->first(
+                    fn (Student $estudiante) =>
+                        $estudiantesConCausaciones->contains(
+                            (int) $estudiante->id
+                        )
+                ) ?? $ordenados->first();
+            })
+            ->filter()
+            ->values();
+    }
     /**
      * Obtiene todos los estudiantes asociados a la cuenta familiar.
      *
@@ -376,7 +423,7 @@ class ZonaPagosService
      * - guardian_student;
      * - guardians.student_id.
      */
-    protected function obtenerEstudiantesPermitidos(
+    public function obtenerEstudiantesPermitidos(
         int $userId
     ): Collection {
         $porRelacion = DB::table('guardians as guardian')

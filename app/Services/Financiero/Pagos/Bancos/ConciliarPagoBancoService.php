@@ -25,11 +25,15 @@ class ConciliarPagoBancoService
 
     public function conciliar(
         array $registro,
-        int $registradoPor
+        int $registradoPor,
+        int $sedeId,
+        int $periodoLectivoId
     ): array {
         return DB::transaction(function () use (
             $registro,
-            $registradoPor
+            $registradoPor,
+            $sedeId,
+            $periodoLectivoId
         ) {
             /*
             |--------------------------------------------------------------------------
@@ -39,6 +43,7 @@ class ConciliarPagoBancoService
 
             $noPago = trim((string) $registro['no_pago']);
             $fechaPago = Carbon::parse($registro['fecha']);
+            $fechaRegistro = now();
             $total = $this->centavos($registro['total']);
 
             if ($noPago === '' || $total <= 0) {
@@ -70,7 +75,9 @@ class ConciliarPagoBancoService
             */
 
             $estudiante = $this->identificador->identificar(
-                $registro
+                registro: $registro,
+                sedeId: $sedeId,
+                periodoLectivoId: $periodoLectivoId,
             );
 
             $studentId = (int) $estudiante->id;
@@ -174,8 +181,6 @@ class ConciliarPagoBancoService
             $ordenes = $ordenes
                 ->filter(fn ($orden) =>
                     $orden->metodo_pago === 'pse'
-                    && Carbon::parse($orden->created_at)
-                        ->lte($fechaPago)
                 )
                 ->values();
 
@@ -206,14 +211,7 @@ class ConciliarPagoBancoService
                 )
                 ->keyBy('id');
 
-            $carteraHistorica = $this->cartera
-                ->obtenerObligaciones(
-                    studentId: $studentId,
-                    sedeId: $sedeId,
-                    periodoLectivoId: $periodoId,
-                    fechaCorte: $fechaPago,
-                )
-                ->keyBy('id');
+            $carteraHistorica = $carteraActual;
 
             $pendiente = $total;
             $cola = [];
@@ -421,8 +419,9 @@ class ConciliarPagoBancoService
                         valor: $total / 100,
                         recibidoDe: $recibidoDe,
                         registradoPor: $registradoPor,
-                        fechaPago: $fechaPago,
+                        fechaPago: $fechaRegistro,
                         noPago: $noPago,
+                        fechaBancaria: $fechaPago,
                     );
             } else {
                 if ($excedente > 0) {
@@ -459,7 +458,7 @@ class ConciliarPagoBancoService
                     colaPagos: $cola,
                     recibidoDe: $recibidoDe,
                     registradoPor: $registradoPor,
-                    fechaPago: $fechaPago,
+                    fechaPago: $fechaRegistro,
                 );
             }
 
@@ -564,7 +563,7 @@ class ConciliarPagoBancoService
                             ? 'confirmada'
                             : 'parcial',
                         'confirmada_en' => $confirmada
-                            ? $fechaPago
+                            ? $fechaRegistro
                             : null,
                         'updated_at' => now(),
                     ]);
