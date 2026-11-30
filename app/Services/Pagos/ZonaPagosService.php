@@ -2,6 +2,7 @@
 
 namespace App\Services\Pagos;
 
+use App\Models\ConceptoCobro;
 use App\Models\Student;
 use App\Services\Financiero\Pagos\CarteraEstudianteService;
 use Illuminate\Support\Collection;
@@ -61,6 +62,46 @@ class ZonaPagosService
                     'obligaciones' => $obligaciones,
                 ];
             });
+
+            /*
+            * VISIBILIDAD DE CONCEPTOS EN EL PORTAL DEL ACUDIENTE
+            *
+            * Solo se muestran obligaciones cuyo concepto tenga
+            * portal_acudientes activado.
+            *
+            * Este filtro es exclusivo de la Zona de Pagos.
+            * NO modifica cartera, causaciones, saldos, costos
+            * ni pagos administrativos.
+            */
+
+            $conceptoIds = $datosEstudiantes
+                ->flatMap(
+                    fn (array $datos) =>
+                        $datos['obligaciones']->pluck('concepto_cobro_id')
+                )
+                ->filter()
+                ->unique()
+                ->values();
+
+            $conceptosVisibles = ConceptoCobro::query()
+                ->whereIn('id', $conceptoIds)
+                ->where('portal_acudientes', true)
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id);
+
+            $datosEstudiantes = $datosEstudiantes
+                ->map(function (array $datos) use ($conceptosVisibles) {
+                    $datos['obligaciones'] = $datos['obligaciones']
+                        ->filter(
+                            fn (array $obligacion) =>
+                                $conceptosVisibles->contains(
+                                    (int) ($obligacion['concepto_cobro_id'] ?? 0)
+                                )
+                        )
+                        ->values();
+
+                    return $datos;
+                });
 
         /*
          * Reunimos todos los movimientos visibles para consultar de una

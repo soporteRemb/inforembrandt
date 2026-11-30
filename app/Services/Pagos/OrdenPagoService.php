@@ -161,6 +161,20 @@ class OrdenPagoService
                     ]);
                 }
 
+                                /*
+                 * Validar que el concepto continúe habilitado
+                 * para pagos desde el Portal del Acudiente.
+                 *
+                 * Esta validación NO modifica la cartera
+                 * ni afecta los pagos administrativos.
+                 */
+                if (! $movimiento->conceptoCobro?->portal_acudientes) {
+                    throw ValidationException::withMessages([
+                        'obligaciones' =>
+                            'Una de las obligaciones seleccionadas ya no está disponible para pago en línea.',
+                    ]);
+                }
+
                 /*
                 * Recalculamos el valor financiero vigente dentro del bloqueo.
                 *

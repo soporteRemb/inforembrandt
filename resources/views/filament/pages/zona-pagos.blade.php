@@ -1339,7 +1339,7 @@
                                                 Para restaurar el nombre original, eliminar la condición
                                                 y volver a utilizar: {{ $obligacion['concepto'] }}
                                             --}}
-                                            {{ mb_strtolower(trim($obligacion['concepto']), 'UTF-8') === 'plataforma de comunicacion'
+                                            {{\Illuminate\Support\Str::ascii(mb_strtolower(trim($obligacion['concepto']), 'UTF-8')) === 'plataforma de comunicacion'
                                                 ? 'Costos Académicos'
                                                 : $obligacion['concepto']
                                             }}
@@ -1370,7 +1370,7 @@
                                             Para restaurar el nombre original, eliminar la condición
                                             y volver a utilizar: {{ $obligacion['concepto'] }}
                                         --}}
-                                            {{ mb_strtolower(trim($obligacion['concepto']), 'UTF-8') === 'plataforma de comunicacion'
+                                            {{\Illuminate\Support\Str::ascii(mb_strtolower(trim($obligacion['concepto']), 'UTF-8')) === 'plataforma de comunicacion'
                                                 ? 'Costos Académicos'
                                                 : $obligacion['concepto']
                                             }}
@@ -1480,7 +1480,7 @@
                                         Para restaurar el nombre original, eliminar la condición
                                         y volver a utilizar: {{ $obligacion['concepto'] }}
                                     --}}
-                                    {{ mb_strtolower(trim($obligacion['concepto']), 'UTF-8') === 'plataforma de comunicacion'
+                                    {{\Illuminate\Support\Str::ascii(mb_strtolower(trim($obligacion['concepto']), 'UTF-8')) === 'plataforma de comunicacion'
                                         ? 'Costos Académicos'
                                         : $obligacion['concepto']
                                     }}
@@ -2377,7 +2377,7 @@
                                                 y volver a utilizar: {{ $detalle['concepto'] }}
                                             --}}
 
-                                            {{ mb_strtolower(trim($detalle['concepto']), 'UTF-8') === 'plataforma de comunicacion'
+                                            {{ \Illuminate\Support\Str::ascii(mb_strtolower(trim($detalle['concepto']), 'UTF-8')) === 'plataforma de comunicacion'
                                                 ? 'Costos Académicos'
                                                 : $detalle['concepto']
                                             }}
