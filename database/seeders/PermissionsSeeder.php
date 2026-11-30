@@ -123,6 +123,10 @@ class PermissionsSeeder extends Seeder
                 'ver_pagos',
             ],
 
+            'Reportes' => [
+                'ver_reportes',
+            ],
+
             'Otros Parámetros' => [
                 'ver_otros_parametros',
             ],

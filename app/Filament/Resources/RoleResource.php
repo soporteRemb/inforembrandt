@@ -391,6 +391,7 @@ class RoleResource extends Resource
             'boletines_administrativos' => 'Boletines Administrativos',
             'causacion_costos'           => 'Causación de Costos',
             'pagos'                      => 'Pagos',
+            'reportes'                   => 'Reportes',
             'otros_parametros'           => 'Otros Parámetros',
             'importacion_datos'          => 'Importación de Datos',
 
