@@ -7614,8 +7614,55 @@
                                     wire:loading.attr="disabled"
                                     wire:target="generarExportacionBancaria"
                                 >
-                                    <x-heroicon-o-document-arrow-down />
-                                    <span>Omitir y generar TXT</span>
+                                    <x-heroicon-o-document-arrow-down
+                                        wire:loading.remove
+                                        wire:target="generarExportacionBancaria"
+                                    />
+
+                                    <x-heroicon-o-arrow-path
+                                        class="pagos-banco-upload-spinner"
+                                        wire:loading
+                                        wire:target="generarExportacionBancaria"
+                                    />
+
+                                    <span
+                                        wire:loading.remove
+                                        wire:target="generarExportacionBancaria"
+                                    >
+                                        Omitir y generar TXT
+                                    </span>
+
+                                    <span
+                                        wire:loading
+                                        wire:target="generarExportacionBancaria"
+                                    >
+                                        Generando archivo TXT...
+                                    </span>
+                                </button>
+
+                                @elseif($exportacionValidada)
+                                <button
+                                    type="button"
+                                    class="pagos-slideover-footer-button pagos-slideover-footer-button-primary"
+                                    wire:click="generarExportacionBancaria(false)"
+                                    wire:loading.attr="disabled"
+                                    wire:target="generarExportacionBancaria"
+                                >
+                                    <x-heroicon-o-document-arrow-down
+                                        wire:loading.remove
+                                        wire:target="generarExportacionBancaria"
+                                    />
+                                    <x-heroicon-o-arrow-path
+                                        class="pagos-banco-upload-spinner"
+                                        wire:loading
+                                        wire:target="generarExportacionBancaria"
+                                    />
+                                    <span wire:loading.remove wire:target="generarExportacionBancaria">
+                                        Generar TXT
+                                    </span>
+                                    <span wire:loading wire:target="generarExportacionBancaria">
+                                        Generando archivo TXT...
+                                    </span>
                                 </button>
                             @else
                                 <button

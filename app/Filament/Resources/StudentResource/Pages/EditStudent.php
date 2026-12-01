@@ -5,6 +5,7 @@ namespace App\Filament\Resources\StudentResource\Pages;
 
 use App\Models\Guardian;
 use App\Services\Estudiantes\IndependenciaAcudientesService;
+use App\Services\Estudiantes\EliminarEstudianteService;
 
 
 use Filament\Actions;
@@ -22,7 +23,11 @@ class EditStudent extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            Actions\DeleteAction::make(),
+            Actions\DeleteAction::make()
+                ->using(function ($record): bool {
+                    return app(EliminarEstudianteService::class)
+                        ->eliminar($record);
+                }),
         ];
     }
 

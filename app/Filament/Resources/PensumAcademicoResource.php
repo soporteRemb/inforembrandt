@@ -24,16 +24,16 @@ class PensumAcademicoResource extends Resource
     use HasRolePermissions;
 
     protected static ?string $viewPermission =
-        'ver_pensum';
+    'ver_pensum';
 
     protected static ?string $createPermission =
-        'crear_pensum';
+        'ver_pensum';
 
     protected static ?string $editPermission =
-        'editar_pensum';
+        'ver_pensum';
 
     protected static ?string $deletePermission =
-        'eliminar_pensum';
+        'ver_pensum';
 
 
     protected static ?string $model = PensumAcademico::class;

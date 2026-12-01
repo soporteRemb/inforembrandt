@@ -26,17 +26,10 @@ class DocenteResource extends Resource
 {
     use HasRolePermissions;
 
-    protected static ?string $viewPermission =
-        'ver_docentes';
-
-    protected static ?string $createPermission =
-        'crear_docentes';
-
-    protected static ?string $editPermission =
-        'editar_docentes';
-
-    protected static ?string $deletePermission =
-        'eliminar_docentes';
+    protected static ?string $viewPermission = 'ver_docentes';
+    protected static ?string $createPermission = 'ver_docentes';
+    protected static ?string $editPermission = 'ver_docentes';
+    protected static ?string $deletePermission = 'ver_docentes';
 
 
     protected static ?string $model = Docente::class;

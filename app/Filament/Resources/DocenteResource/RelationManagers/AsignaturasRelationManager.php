@@ -108,7 +108,7 @@ class AsignaturasRelationManager extends RelationManager
                     ->label('Asignar materia')
                     ->visible(
                         fn (): bool =>
-                            auth()->user()?->can('editar_docentes') ?? false
+                            auth()->user()?->can('ver_docentes') ?? false
                     ),
             ])
             ->actions([
@@ -117,14 +117,14 @@ class AsignaturasRelationManager extends RelationManager
                     ->label('Editar')
                     ->visible(
                         fn (): bool =>
-                            auth()->user()?->can('editar_docentes') ?? false
+                            auth()->user()?->can('ver_docentes') ?? false
                     ),
 
                 Tables\Actions\DeleteAction::make()
                     ->label('Eliminar')
                     ->visible(
                         fn (): bool =>
-                            auth()->user()?->can('editar_docentes') ?? false
+                            auth()->user()?->can('ver_docentes') ?? false
                     ),
             ]);
     }

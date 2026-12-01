@@ -27,6 +27,7 @@ class ExportarArchivoPlanoBancarioService
             }])
             ->where('sede_id', $sedeId)
             ->where('periodo_lectivo_id', $periodoLectivoId)
+            ->where('estado', 'activo')
             ->orderBy('codigo')
             ->get();
 
@@ -466,9 +467,15 @@ class ExportarArchivoPlanoBancarioService
         int $anio,
         string $fechaVencimiento
     ): string {
-        [$nombres, $apellidos] = $this->separarNombreDeudor(
-            $deudor->nombre
-        );
+        $nombres = trim(implode(' ', array_filter([
+            $estudiante->primer_nombre,
+            $estudiante->segundo_nombre,
+        ])));
+
+        $apellidos = trim(implode(' ', array_filter([
+            $estudiante->primer_apellido,
+            $estudiante->segundo_apellido,
+        ])));
 
         $correo = trim((string) $deudor->correo);
 

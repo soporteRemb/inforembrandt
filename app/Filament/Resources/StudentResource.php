@@ -33,6 +33,7 @@ use Filament\Forms\Components\Select as FormSelect;
 use Illuminate\Database\Eloquent\Builder;
 use App\Models\StudentDocumento;
 use Illuminate\Support\HtmlString;
+use App\Services\Estudiantes\EliminarEstudianteService;
 use App\Traits\HasRolePermissions;
 
 class StudentResource extends Resource
@@ -227,7 +228,7 @@ class StudentResource extends Resource
                         Grid::make(4)->schema([
                             TextInput::make('correo')->label('Correo')->required()
                                 ->columnSpan(2),
-                            TextInput::make('correo_familiar')->label('Familiar')->email(),
+                            TextInput::make('correo_familiar')->label('Correo familiar')->email(),
                             Select::make('rh')->label('RH')
                                 ->options([
                                     'O+' => 'O+', 'O-' => 'O-',
@@ -724,11 +725,45 @@ class StudentResource extends Resource
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+                Tables\Actions\DeleteAction::make()
+                ->using(function (Student $record): bool {
+                    return app(EliminarEstudianteService::class)
+                        ->eliminar($record);
+                }),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+                    Tables\Actions\DeleteBulkAction::make()
+                        ->action(function ($records): void {
+                            $servicio = app(EliminarEstudianteService::class);
+
+                            $eliminados = 0;
+                            $noEliminados = 0;
+
+                            foreach ($records as $record) {
+                                if ($servicio->eliminar($record)) {
+                                    $eliminados++;
+                                } else {
+                                    $noEliminados++;
+                                }
+                            }
+
+                            $notificacion = \Filament\Notifications\Notification::make()
+                                ->title('Proceso de eliminación finalizado')
+                                ->body(
+                                    "Estudiantes eliminados: {$eliminados}. "
+                                    . "Estudiantes no eliminados: {$noEliminados}."
+                                );
+
+                            if ($noEliminados > 0) {
+                                $notificacion->warning()->persistent();
+                            } else {
+                                $notificacion->success();
+                            }
+
+                            $notificacion->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
                 ]),
             ]);
     }

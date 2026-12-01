@@ -112,6 +112,20 @@ class BoletinesAdministrativos extends Page
 
             return;
         }
+        $estudianteActivo = Student::query()
+            ->where('id', $this->studentId)
+            ->where('estado', 'activo')
+            ->exists();
+
+        if (! $estudianteActivo) {
+            Notification::make()
+                ->title('Estudiante inactivo')
+                ->body('No es posible generar un nuevo boletín para un estudiante inactivo.')
+                ->warning()
+                ->send();
+
+            return;
+        }
 
         $this->guardarCambios();
 
@@ -753,6 +767,20 @@ class BoletinesAdministrativos extends Page
                 ->title('Seleccione un estudiante')
                 ->body('Debe seleccionar periodo, grado, curso y estudiante antes de guardar.')
                 ->danger()
+                ->send();
+
+            return;
+        }
+        $estudianteActivo = Student::query()
+            ->where('id', $this->student->id)
+            ->where('estado', 'activo')
+            ->exists();
+
+        if (! $estudianteActivo) {
+            Notification::make()
+                ->title('Estudiante inactivo')
+                ->body('No es posible guardar cambios en el boletín de un estudiante inactivo.')
+                ->warning()
                 ->send();
 
             return;

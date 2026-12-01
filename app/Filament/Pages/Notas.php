@@ -718,6 +718,15 @@ class Notas extends Page implements Forms\Contracts\HasForms
         }
 
         foreach ($this->estudiantes as $estudiante) {
+            $estudianteActivo = Student::query()
+                ->where('id', $estudiante['student_id'])
+                ->where('estado', 'activo')
+                ->exists();
+
+            if (! $estudianteActivo) {
+                continue;
+            }
+
             NotaEstudiante::updateOrCreate(
                 [
                     'student_id' => $estudiante['student_id'],
@@ -886,6 +895,12 @@ class Notas extends Page implements Forms\Contracts\HasForms
 
                 if (! $student) {
                     $errores[] = "{$hojaNombre} - Fila {$fila}: Estudiante código {$codigoEstudiante} no encontrado.";
+                    $fila++;
+                    continue;
+                }
+
+                if ($student->estado !== 'activo') {
+                    $errores[] = "{$hojaNombre} - Fila {$fila}: El estudiante código {$codigoEstudiante} se encuentra inactivo. No se importaron sus notas.";
                     $fila++;
                     continue;
                 }
