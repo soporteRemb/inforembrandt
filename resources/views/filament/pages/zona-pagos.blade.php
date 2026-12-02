@@ -1329,20 +1329,7 @@
                                     <div class="zp-concept-cell">
 
                                         <div class="zp-concept">
-                                            {{--
-                                                AJUSTE VISUAL - 29/11/2026
-                                                Por solicitud del colegio, Plataforma de comunicacion
-                                                se muestra como Costos Académicos en el portal del acudiente.
-
-                                                No modifica el concepto original ni la lógica financiera.
-
-                                                Para restaurar el nombre original, eliminar la condición
-                                                y volver a utilizar: {{ $obligacion['concepto'] }}
-                                            --}}
-                                            {{\Illuminate\Support\Str::ascii(mb_strtolower(trim($obligacion['concepto']), 'UTF-8')) === 'plataforma de comunicacion'
-                                                ? 'Costos Académicos'
-                                                : $obligacion['concepto']
-                                            }}
+                                            {{ $obligacion['concepto'] }}
                                         </div>
 
                                         @if($enProceso)
@@ -1356,24 +1343,10 @@
                                     </div>
 
                                     <div class="zp-period-cell">
-
                                         @if($mes)
                                             {{ $mes }}
                                         @else
-                                        {{--
-                                            AJUSTE VISUAL - 29/11/2026
-                                            Por solicitud del colegio, Plataforma de comunicacion
-                                            se muestra como Costos Académicos en el portal del acudiente.
-
-                                            No modifica el concepto original ni la lógica financiera.
-
-                                            Para restaurar el nombre original, eliminar la condición
-                                            y volver a utilizar: {{ $obligacion['concepto'] }}
-                                        --}}
-                                            {{\Illuminate\Support\Str::ascii(mb_strtolower(trim($obligacion['concepto']), 'UTF-8')) === 'plataforma de comunicacion'
-                                                ? 'Costos Académicos'
-                                                : $obligacion['concepto']
-                                            }}
+                                            {{ $obligacion['concepto'] }}
                                         @endif
 
                                         @if(
@@ -1470,20 +1443,7 @@
                             <div class="zp-summary-line">
 
                                 <div class="zp-summary-line-name">
-                                    {{--
-                                        AJUSTE VISUAL - 29/11/2026
-                                        Por solicitud del colegio, Plataforma de comunicacion
-                                        se muestra como Costos Académicos en el portal del acudiente.
-
-                                        No modifica el concepto original ni la lógica financiera.
-
-                                        Para restaurar el nombre original, eliminar la condición
-                                        y volver a utilizar: {{ $obligacion['concepto'] }}
-                                    --}}
-                                    {{\Illuminate\Support\Str::ascii(mb_strtolower(trim($obligacion['concepto']), 'UTF-8')) === 'plataforma de comunicacion'
-                                        ? 'Costos Académicos'
-                                        : $obligacion['concepto']
-                                    }}
+                                    {{ $obligacion['concepto'] }}
 
                                     @if(! empty($obligacion['mes']))
                                         - {{ $obligacion['mes'] }}
@@ -2366,26 +2326,11 @@
                                         </div>
 
                                         <div class="zp-detail-concept">
-                                            {{--
-                                                AJUSTE VISUAL - 29/11/2026
-                                                Por solicitud del colegio, Plataforma de comunicacion
-                                                se muestra como Costos Académicos en el detalle de pagos.
-
-                                                No modifica el concepto original ni los recibos registrados.
-
-                                                Para restaurar el nombre original, eliminar la condición
-                                                y volver a utilizar: {{ $detalle['concepto'] }}
-                                            --}}
-
-                                            {{ \Illuminate\Support\Str::ascii(mb_strtolower(trim($detalle['concepto']), 'UTF-8')) === 'plataforma de comunicacion'
-                                                ? 'Costos Académicos'
-                                                : $detalle['concepto']
-                                            }}
+                                            {{ $detalle['concepto'] }}
 
                                             @if(! empty($detalle['mes']))
                                                 · {{ $detalle['mes'] }}
                                             @endif
-
                                         </div>
 
                                         @if($esRecibo)

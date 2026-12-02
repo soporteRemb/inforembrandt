@@ -6083,6 +6083,12 @@
                                     $operacionDetalleReciboId
                                 ) }}"
                                 target="_blank"
+
+                                @if($this->reciboSuperaCartaCompleta())
+                                    onsubmit="alert('El contenido del recibo supera la capacidad de una hoja tamaño carta.'); return false;"
+                                @elseif($this->reciboRequiereCartaCompleta())
+                                    onsubmit="return confirm('Este recibo, debido a su contenido, supera los límites de una hoja media carta.\n\nCambie el papel de la impresora a tamaño carta antes de continuar, para garantizar la impresión completa del recibo.');"
+                                @endif
                             >
                                 @csrf
 
@@ -6160,6 +6166,12 @@
                             $operacionDetalleReciboId
                         ) }}"
                         target="_blank"
+
+                        @if($this->reciboSuperaCartaCompleta())
+                            onsubmit="alert('El contenido del recibo supera la capacidad de una hoja tamaño carta.'); return false;"
+                        @elseif($this->reciboRequiereCartaCompleta())
+                            onsubmit="return confirm('Este recibo, debido a su contenido, supera los límites de una hoja media carta.\n\nCambie el papel de la impresora a tamaño carta antes de continuar, para garantizar la impresión completa del recibo.');"
+                        @endif
                     >
                         @csrf
 

@@ -2,7 +2,6 @@
 
 namespace App\Services\Financiero\Pagos\Pdf;
 
-use App\Services\Financiero\Pagos\Pdf\Templates\ReciboTemplateService;
 use setasign\Fpdi\Fpdi;
 
 class ReciboPdfCanvas
@@ -11,11 +10,33 @@ class ReciboPdfCanvas
 
     public function __construct()
     {
-        $this->pdf = new Fpdi(
-            'L',
+        $this->pdf = new class(
+            'P',
             'mm',
-            [139.7, 215.9]
-        );
+            'Letter'
+        ) extends Fpdi {
+
+            protected function _putheader()
+            {
+                if (version_compare($this->PDFVersion, '1.7', '<')) {
+                    $this->PDFVersion = '1.7';
+                }
+
+                parent::_putheader();
+            }
+
+            protected function _putcatalog()
+            {
+                parent::_putcatalog();
+
+                $this->_put(
+                    '/ViewerPreferences <<'
+                    . ' /PrintScaling /None'
+                    . ' /PickTrayByPDFSize true'
+                    . ' >>'
+                );
+            }
+        };
 
         $this->pdf->SetAutoPageBreak(false);
         $this->pdf->SetMargins(0, 0, 0);
@@ -23,10 +44,7 @@ class ReciboPdfCanvas
 
     public function agregarPagina(): void
     {
-        $this->pdf->AddPage(
-            'L',
-            [139.7, 215.9]
-        );
+        $this->pdf->AddPage('P', 'Letter');
     }
 
     public function pdf(): Fpdi

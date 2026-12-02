@@ -8,6 +8,8 @@ class ReciboPdfPainter
 {
     private const ANCHO_PAGINA = 215.9;
     private const ALTO_PAGINA = 139.7;
+    private const ALTO_MAXIMO_PAGINA = 279.4;
+    private const INICIO_FILAS_Y = 51.0;
 
     private const MARGEN_IZQUIERDO = 10.0;
     private const MARGEN_DERECHO = 10.0;
@@ -33,7 +35,15 @@ class ReciboPdfPainter
         string $identificador,
         bool $esReimpresion,
     ): void {
-        $this->pintarMarcoGeneral($pdf);
+        $alturaRecibo = $this->calcularAlturaRecibo($data);
+
+        if ($alturaRecibo > self::ALTO_MAXIMO_PAGINA) {
+            throw new \RuntimeException(
+                'El contenido del recibo supera la capacidad de una hoja tamaño carta.'
+            );
+        }
+
+        $this->pintarMarcoGeneral($pdf, $alturaRecibo);
 
         $this->pintarEncabezado(
             pdf: $pdf,
@@ -65,8 +75,10 @@ class ReciboPdfPainter
         );
     }
 
-    private function pintarMarcoGeneral(Fpdi $pdf): void
-    {
+    private function pintarMarcoGeneral(
+        Fpdi $pdf,
+        float $alturaRecibo,
+    ): void {
         $pdf->SetDrawColor(203, 213, 225);
         $pdf->SetLineWidth(0.25);
 
@@ -74,7 +86,7 @@ class ReciboPdfPainter
             self::MARGEN_IZQUIERDO,
             self::MARGEN_SUPERIOR,
             self::ANCHO_UTIL,
-            self::ALTO_PAGINA
+            $alturaRecibo
                 - self::MARGEN_SUPERIOR
                 - self::MARGEN_INFERIOR
         );
@@ -567,36 +579,7 @@ class ReciboPdfPainter
         | Filas
         |--------------------------------------------------------------------------
         */
-        $lineas = [];
-
-        foreach ($data['lineas'] ?? [] as $linea) {
-            $lineas[] = $linea;
-
-            if ((float) ($linea['valor_comision'] ?? 0) > 0) {
-                $porcentaje = rtrim(
-                    rtrim(
-                        number_format(
-                            (float) $linea['porcentaje_comision'],
-                            4,
-                            ',',
-                            '.'
-                        ),
-                        '0'
-                    ),
-                    ','
-                );
-
-                $lineas[] = [
-                    'concepto' => "Comisión bancaria ({$porcentaje} %)",
-                    'mes' => '—',
-                    'forma_pago' => $linea['forma_pago'] ?? '—',
-                    'numero_referencia' => null,
-                    'fecha_consignacion' => null,
-                    'descuento' => 0,
-                    'valor_recibido' => (float) $linea['valor_comision'],
-                ];
-            }
-        }
+        $lineas = $this->construirLineasDetalle($data);
 
         if ($lineas === []) {
             $pdf->SetFont('Arial', '', 7.5);
@@ -618,12 +601,6 @@ class ReciboPdfPainter
         }
 
         foreach ($lineas as $linea) {
-            if ($y >= self::LIMITE_DETALLE_Y) {
-                $this->pintarAvisoContinuacion($pdf, $y);
-
-                break;
-            }
-
             $referencia = $this->construirReferencia($linea);
 
             $altoFila = $this->calcularAltoFila(
@@ -803,7 +780,7 @@ class ReciboPdfPainter
         * El marco general termina a 6 mm del borde de la hoja.
         * Observaciones y totales terminan exactamente en esa línea.
         */
-        $yFinal = 139.7 - 7.5;
+        $yFinal = $this->calcularAlturaRecibo($data) - 7.5;
         $y = $yFinal - $altoZona;
 
         /*
@@ -1250,6 +1227,79 @@ class ReciboPdfPainter
             0,
             'R'
         );
+    }
+
+    public function calcularAlturaRecibo(array $data): float
+    {
+        $lineas = $this->construirLineasDetalle($data);
+
+        $yFinal = self::INICIO_FILAS_Y;
+
+        if ($lineas === []) {
+            $yFinal += 12.0;
+        }
+
+        foreach ($lineas as $linea) {
+            $yFinal += $this->calcularAltoFila(
+                concepto: (string) ($linea['concepto'] ?? ''),
+                referencia: $this->construirReferencia($linea),
+            );
+        }
+
+        $ampliacion = max(
+            0.0,
+            $yFinal - self::LIMITE_DETALLE_Y
+        );
+
+        return self::ALTO_PAGINA + $ampliacion;
+    }
+
+    public function requiereCartaCompleta(array $data): bool
+    {
+        return $this->calcularAlturaRecibo($data)
+            > self::ALTO_PAGINA;
+    }
+
+    public function superaCartaCompleta(array $data): bool
+    {
+        return $this->calcularAlturaRecibo($data)
+            > self::ALTO_MAXIMO_PAGINA;
+    }
+
+    private function construirLineasDetalle(array $data): array
+    {
+        $lineas = [];
+
+        foreach ($data['lineas'] ?? [] as $linea) {
+            $lineas[] = $linea;
+
+            if ((float) ($linea['valor_comision'] ?? 0) > 0) {
+                $porcentaje = rtrim(
+                    rtrim(
+                        number_format(
+                            (float) $linea['porcentaje_comision'],
+                            4,
+                            ',',
+                            '.'
+                        ),
+                        '0'
+                    ),
+                    ','
+                );
+
+                $lineas[] = [
+                    'concepto' => "Comisión bancaria ({$porcentaje} %)",
+                    'mes' => '—',
+                    'forma_pago' => $linea['forma_pago'] ?? '—',
+                    'numero_referencia' => null,
+                    'fecha_consignacion' => null,
+                    'descuento' => 0,
+                    'valor_recibido' => (float) $linea['valor_comision'],
+                ];
+            }
+        }
+
+        return $lineas;
     }
 
     private function calcularAltoFila(

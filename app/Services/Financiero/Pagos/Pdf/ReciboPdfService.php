@@ -219,6 +219,13 @@ class ReciboPdfService
         string $identificador,
         bool $esReimpresion,
     ): string {
+        if ($this->painter->superaCartaCompleta($data)) {
+            throw ValidationException::withMessages([
+                'impresion' =>
+                    'El contenido del recibo supera la capacidad de una hoja tamaño carta.',
+            ]);
+        }
+
         $canvas = new ReciboPdfCanvas();
 
         $canvas->agregarPagina();

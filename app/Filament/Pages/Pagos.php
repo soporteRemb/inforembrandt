@@ -21,6 +21,7 @@ use App\Services\Financiero\Pagos\Bancos\LeerArchivoBancoService;
 use App\Services\Financiero\Pagos\Bancos\ImportarPagosBancoService;
 use App\Services\Financiero\Pagos\Bancos\IdentificarEstudianteBancoService;
 use App\Services\Pagos\OrdenPagoService;
+use App\Services\Financiero\Pagos\Pdf\ReciboPdfPainter;
 use Livewire\Attributes\Locked;
 
 
@@ -2092,6 +2093,26 @@ class Pagos extends Page
                 ->danger()
                 ->send();
         }
+    }
+
+    public function reciboRequiereCartaCompleta(): bool
+    {
+        if (empty($this->detalleRecibo)) {
+            return false;
+        }
+
+        return app(ReciboPdfPainter::class)
+            ->requiereCartaCompleta($this->detalleRecibo);
+    }
+
+    public function reciboSuperaCartaCompleta(): bool
+    {
+        if (empty($this->detalleRecibo)) {
+            return false;
+        }
+
+        return app(ReciboPdfPainter::class)
+            ->superaCartaCompleta($this->detalleRecibo);
     }
 
     public function cerrarDetalleRecibo(): void

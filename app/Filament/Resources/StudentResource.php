@@ -545,8 +545,21 @@ class StudentResource extends Resource
                                 $url = url("/students/{$record->id}/documentos");
                                 $todos = \App\Models\StudentDocumento::todos();
                                 $entregados = $record->documentos->pluck('tipo')->toArray();
-                                $done = count(array_intersect(array_keys($todos), $entregados));
                                 $total = count($todos);
+
+                                /*
+                                * Si existe el documento final de matrícula firmado,
+                                * todos los formatos que lo componen se consideran entregados.
+                                */
+                                $tieneDocumentoFirmado = $record
+                                    ->archivosDocumentos()
+                                    ->where('tipo_documento', 'matricula_electronica')
+                                    ->exists();
+
+                                $done = $tieneDocumentoFirmado
+                                    ? $total
+                                    : count(array_intersect(array_keys($todos), $entregados));
+
                                 $pend = $total - $done;
 
                                 $badge = $pend === 0
