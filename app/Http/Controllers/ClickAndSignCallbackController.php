@@ -220,7 +220,14 @@ class ClickAndSignCallbackController extends Controller
                 break;
 
             case 'cancelled':
-                if ($firma->estado !== 'firmada') {
+                if (! in_array(
+                    $firma->estado,
+                    [
+                        'firmada',
+                        'firmada_pendiente_documento',
+                    ],
+                    true
+                )) {
                     $firma->estado = 'cancelada';
                 }
                 break;

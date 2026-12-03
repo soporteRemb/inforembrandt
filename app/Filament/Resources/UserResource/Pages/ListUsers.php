@@ -15,10 +15,30 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Support\Enums\Alignment;
 use Illuminate\Support\HtmlString;
+use Illuminate\Database\Eloquent\Builder;
 
 class ListUsers extends ListRecords
 {
     protected static string $resource = UserResource::class;
+
+    protected function applyGlobalSearchToTableQuery(Builder $query): Builder
+    {
+        $search = $this->getTableSearch();
+
+        if (blank($search)) {
+            return $query;
+        }
+
+        foreach ($this->extractTableSearchWords($search) as $word) {
+            $query->where(function (Builder $query) use ($word): void {
+                $query->where('users.name', 'like', "%{$word}%")
+                    ->orWhere('users.email', 'like', "%{$word}%")
+                    ->orWhere('users.correo', 'like', "%{$word}%");
+            });
+        }
+
+        return $query;
+    }
 
     protected function getHeaderActions(): array
     {

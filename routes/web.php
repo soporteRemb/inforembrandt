@@ -74,6 +74,11 @@ Route::middleware('auth')->group(function () {
     )->name('students.firma-electronica.preparar');
 
     Route::post(
+        '/students/{student}/firma-electronica/cancelar',
+        [FirmaElectronicaController::class, 'cancelarFirma']
+    )->name('students.firma-electronica.cancelar');
+
+    Route::post(
         '/students/{student}/documentos/{tipo}/toggle',
         [StudentPdfController::class, 'toggleDocumento']
     )->name('students.documentos.toggle');

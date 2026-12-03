@@ -101,35 +101,23 @@ class PreMatriculaDashboardService
         ]);
 
         if (filled($buscar)) {
-            $termino = trim($buscar);
+            $palabras = preg_split(
+                '/\s+/u',
+                trim($buscar),
+                -1,
+                PREG_SPLIT_NO_EMPTY
+            );
 
-            $consulta->where(function (Builder $query) use ($termino) {
-                $query
-                    ->where(
-                        'numero_formulario',
-                        'like',
-                        "%{$termino}%"
-                    )
-                    ->orWhere(
-                        'documento',
-                        'like',
-                        "%{$termino}%"
-                    )
-                    ->orWhere(
-                        'nombres',
-                        'like',
-                        "%{$termino}%"
-                    )
-                    ->orWhere(
-                        'apellidos',
-                        'like',
-                        "%{$termino}%"
-                    )
-                    ->orWhereRaw(
-                        "CONCAT_WS(' ', nombres, apellidos) LIKE ?",
-                        ["%{$termino}%"]
-                    );
-            });
+            foreach ($palabras as $palabra) {
+                $consulta->where(function (Builder $query) use ($palabra) {
+                    $query
+                        ->where('numero_formulario', 'like', "%{$palabra}%")
+                        ->orWhere('documento', 'like', "%{$palabra}%")
+                        ->orWhere('codigo', 'like', "%{$palabra}%")
+                        ->orWhere('nombres', 'like', "%{$palabra}%")
+                        ->orWhere('apellidos', 'like', "%{$palabra}%");
+                });
+            }
         }
 
         if (filled($estado)) {

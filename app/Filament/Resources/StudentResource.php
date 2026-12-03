@@ -79,6 +79,30 @@ class StudentResource extends Resource
                         ->pluck('name', 'id')
                 )
                 ->searchable()
+                ->getSearchResultsUsing(function (string $search): array {
+                    $query = User::query();
+
+                    $palabras = preg_split(
+                        '/\s+/u',
+                        trim($search),
+                        -1,
+                        PREG_SPLIT_NO_EMPTY
+                    );
+
+                    foreach ($palabras as $palabra) {
+                        $query->where(function ($query) use ($palabra) {
+                            $query
+                                ->where('name', 'like', "%{$palabra}%")
+                                ->orWhere('email', 'like', "%{$palabra}%")
+                                ->orWhere('correo', 'like', "%{$palabra}%");
+                        });
+                    }
+
+                    return $query
+                        ->orderBy('name')
+                        ->pluck('name', 'id')
+                        ->toArray();
+                })
                 ->preload()
                 ->helperText('Cuenta de acceso familiar.')
                 ->columnSpanFull(),
@@ -273,7 +297,10 @@ class StudentResource extends Resource
                                         $record?->course?->grado
                                     );
                                 })
-                                ->reactive()
+                                ->live()
+                                ->afterStateUpdated(function (callable $set) {
+                                    $set('course_id', null);
+                                })
                                 ->dehydrated(false),
 
                             Select::make('course_id')

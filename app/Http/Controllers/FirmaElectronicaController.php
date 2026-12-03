@@ -39,6 +39,101 @@ class FirmaElectronicaController extends Controller
         }
     }
 
+    public function cancelarFirma(
+        Request $request,
+        Student $student,
+        ClickAndSignService $clickAndSign
+    ): JsonResponse {
+        abort_unless(
+            $request->user()->can('editar_estudiantes'),
+            403
+        );
+
+        if (! config('services.click_and_sign.enabled')) {
+            return response()->json([
+                'ok' => false,
+                'mensaje' => 'La firma electrónica no está habilitada.',
+            ], 422);
+        }
+
+        $datos = $request->validate([
+            'firma_id' => ['required', 'integer'],
+        ]);
+
+        $firma = $student
+            ->firmasElectronicas()
+            ->latest()
+            ->first();
+
+        if (
+            ! $firma
+            || (int) $firma->id !== (int) $datos['firma_id']
+            || $firma->estado !== 'en_proceso'
+            || blank($firma->signature_id)
+        ) {
+            return response()->json([
+                'ok' => false,
+                'mensaje' => 'No existe una solicitud vigente que pueda cancelarse.',
+            ], 409);
+        }
+
+        $documentoFirmado = $student
+            ->archivosDocumentos()
+            ->where('tipo_documento', 'matricula_electronica')
+            ->exists();
+
+        if ($documentoFirmado) {
+            return response()->json([
+                'ok' => false,
+                'mensaje' => 'La matrícula electrónica ya fue firmada.',
+            ], 409);
+        }
+
+        try {
+            $clickAndSign->cancelarFirma(
+                (string) $firma->signature_id
+            );
+
+            FirmaElectronicaEstudiante::whereKey($firma->id)
+                ->where('estado', 'en_proceso')
+                ->update([
+                    'estado' => 'cancelada',
+                    'ultimo_error' => null,
+                ]);
+
+            $firma->refresh();
+
+            if ($firma->estado !== 'cancelada') {
+                return response()->json([
+                    'ok' => false,
+                    'mensaje' => 'El estado de la firma cambió. Actualice la página para verificarlo.',
+                ], 409);
+            }
+
+            return response()->json([
+                'ok' => true,
+                'mensaje' => 'Proceso de firma cancelado correctamente.',
+            ]);
+
+        } catch (Throwable $e) {
+            report($e);
+
+            $firma->refresh();
+
+            if ($firma->estado === 'cancelada') {
+                return response()->json([
+                    'ok' => true,
+                    'mensaje' => 'Proceso de firma cancelado correctamente.',
+                ]);
+            }
+
+            return response()->json([
+                'ok' => false,
+                'mensaje' => 'No fue posible confirmar la cancelación en Click & Sign. Verifique el estado antes de realizar un nuevo envío.',
+            ], 502);
+        }
+    }
+
     public function prepararEnvio(
         Request $request,
         Student $student,

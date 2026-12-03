@@ -19,6 +19,28 @@ class ListStudents extends ListRecords
 {
     protected static string $resource = StudentResource::class;
 
+    protected function applyGlobalSearchToTableQuery(Builder $query): Builder
+    {
+        $search = $this->getTableSearch();
+
+        if (blank($search)) {
+            return $query;
+        }
+
+        foreach ($this->extractTableSearchWords($search) as $word) {
+            $query->where(function (Builder $query) use ($word): void {
+                $query->where('students.codigo', 'like', "%{$word}%")
+                    ->orWhere('students.documento', 'like', "%{$word}%")
+                    ->orWhere('students.primer_nombre', 'like', "%{$word}%")
+                    ->orWhere('students.segundo_nombre', 'like', "%{$word}%")
+                    ->orWhere('students.primer_apellido', 'like', "%{$word}%")
+                    ->orWhere('students.segundo_apellido', 'like', "%{$word}%");
+            });
+        }
+
+        return $query;
+    }
+
     protected function getHeaderActions(): array
     {
         return [

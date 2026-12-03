@@ -96,6 +96,15 @@ class AsignacionCostosEstudianteService
                 11 => 'Noviembre',
             ];
             $movimientos = $this->movimientosActivos($student);
+            $hayCambioDeGrado = $movimientos->contains(
+                fn ($mov) =>
+                    filled($mov->grado)
+                    && trim((string) $mov->grado) !== $gradoEstudiante
+            );
+            if (! $soloPendientes && $hayCambioDeGrado) {
+                $this->reasignarCausacionesPorGrado($student, $ficha, $asignaciones, $movimientos);
+                $movimientos = $this->movimientosActivos($student);
+            }
             $anterior = AsignacionCostosEstudiante::where('student_id', $student->id)
                 ->where('periodo_lectivo_id', $student->periodo_lectivo_id)->first();
             $valoresPensiones = [];
@@ -115,7 +124,7 @@ class AsignacionCostosEstudianteService
 
                 if (str_contains($descripcion, 'MATRICULA')) {
                     $mov = $movimientos->first(fn ($m) => $this->claseConcepto($m) === 'MATRICULA');
-                    $valorMatricula = (float) ($mov?->valor ?? $anterior?->matricula ?? $valor);
+                    $valorMatricula = (float) ($mov?->valor ?? $valor);
                     continue;
                 }
 
@@ -132,7 +141,8 @@ class AsignacionCostosEstudianteService
                         $pension->mes = $mes;
                         $pension->valor_base = $valorPension;
                         $pension->valor_personalizado = $personalizado;
-                        $pension->modificado_manual = (bool) $pension->modificado_manual || (float) $personalizado != $valorPension;
+                        $pension->modificado_manual = (bool) $pension->modificado_manual
+                            || (! $hayCambioDeGrado && (float) $personalizado != $valorPension);
                         $pension->save();
                         $valoresPensiones[$this->columnasPensiones()[$numero]] = $personalizado;
                     }
@@ -162,7 +172,8 @@ class AsignacionCostosEstudianteService
                     $mov = $movimientos->first(fn ($m) => (int) $m->concepto_cobro_id === (int) $asignacion->concepto_cobro_id && $m->mes_numero === null);
                 if ($mov) {
                     $plataforma->valor_personalizado = $mov->valor;
-                    $plataforma->modificado_manual = $modificadoManual || (float) $mov->valor != $valor;
+                    $plataforma->modificado_manual = $modificadoManual
+                        || (! $hayCambioDeGrado && (float) $mov->valor != $valor);
                 }
                 $plataforma->save();
 
@@ -193,7 +204,8 @@ class AsignacionCostosEstudianteService
                 $mov = $movimientos->first(fn ($m) => (int) $m->concepto_cobro_id === (int) $asignacion->concepto_cobro_id && $m->mes_numero === null);
                 if ($mov) {
                     $otroCosto->valor_personalizado = $mov->valor;
-                    $otroCosto->modificado_manual = $modificadoManual || (float) $mov->valor != $valor;
+                    $otroCosto->modificado_manual = $modificadoManual
+                        || (! $hayCambioDeGrado && (float) $mov->valor != $valor);
                 }
                 $otroCosto->save();
 
@@ -258,6 +270,70 @@ class AsignacionCostosEstudianteService
         });
     }
 
+
+    private function reasignarCausacionesPorGrado(Student $student, FichaCostoEstudiante $ficha, $asignaciones, $movimientos): void
+    {
+        $grado = trim((string) $student->course->grado);
+        foreach ($movimientos as $original) {
+            if (! filled($original->grado) || trim((string) $original->grado) === $grado) {
+                continue;
+            }
+            $nueva = $asignaciones->firstWhere('concepto_cobro_id', $original->concepto_cobro_id);
+            if (! $nueva || $nueva->tarifa_ordinaria === null || (float) $nueva->tarifa_ordinaria < 0) {
+                continue;
+            }
+            $mov = MovimientoCarteraEstudiante::query()->lockForUpdate()->findOrFail($original->id);
+            // Conservar incluso aplicaciones anuladas: pueden intervenir en consultas históricas.
+            if ($mov->estado !== 'activo' || $mov->aplicacionesPago()->exists()) {
+                continue;
+            }
+            $anterior = AsignacionConcepto::query()
+                ->where('sede_id', $student->sede_id)
+                ->where('periodo_lectivo_id', $student->periodo_lectivo_id)
+                ->where('concepto_cobro_id', $mov->concepto_cobro_id)
+                ->where('activo', true)
+                ->whereIn('grado', [$mov->grado, 'todos'])
+                ->orderByRaw('CASE WHEN grado = ? THEN 0 ELSE 1 END', [$mov->grado])
+                ->orderBy('orden')->first();
+            if (! $anterior || $anterior->tarifa_ordinaria === null
+                || round((float) $mov->valor, 2) !== round((float) $anterior->tarifa_ordinaria, 2)) {
+                continue;
+            }
+            $clase = $this->claseConcepto($original);
+            if ($clase === 'PENSION') {
+                $individual = PensionEstudiante::where('ficha_costo_estudiante_id', $ficha->id)
+                    ->where('mes_numero', $mov->mes_numero)->first();
+            } elseif ($clase !== 'MATRICULA') {
+                $individual = OtroCostoEstudiante::where('ficha_costo_estudiante_id', $ficha->id)
+                    ->where('concepto_cobro_id', $mov->concepto_cobro_id)->first();
+            } else {
+                $individual = null;
+                // Matrícula no tiene indicador manual: exigir la causación ordinaria original.
+                if (
+                    (
+                        (float) $mov->valor_personalizado !== 0.0
+                        && (float) $mov->valor_personalizado !== (float) $mov->valor_base
+                    )
+                    || (float) $mov->valor_base !== (float) $mov->valor
+                ) {
+                    continue;
+                }
+            }
+            if ($clase !== 'MATRICULA' && (! $individual || $individual->modificado_manual
+                || (float) $individual->valor_personalizado !== (float) $mov->valor
+                || (float) $mov->valor_personalizado !== (float) $mov->valor)) {
+                continue;
+            }
+            $valor = (int) $nueva->tarifa_ordinaria;
+            $mov->update([
+                'course_id' => $student->course_id,
+                'grado' => $grado,
+                'valor_base' => $valor,
+                'valor_personalizado' => $clase === 'MATRICULA' ? 0 : $valor,
+                'valor' => $valor,
+            ]);
+        }
+    }
 
     private function movimientosActivos(Student $student)
     {

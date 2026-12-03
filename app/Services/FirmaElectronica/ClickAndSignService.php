@@ -419,6 +419,80 @@ class ClickAndSignService
         return $datos;
     }
 
+    public function cancelarFirma(
+        string $signatureId
+    ): array {
+        $this->validarCredenciales();
+
+        $signatureId = trim($signatureId);
+
+        if ($signatureId === '') {
+            throw new RuntimeException(
+                'No se recibió signature_id para cancelar la firma.'
+            );
+        }
+
+        $respuesta = Http::withHeaders([
+            'Authorization' =>
+                'x-api-key ' . $this->apiKey,
+
+            'Accept' =>
+                'application/json',
+
+            'Content-Type' =>
+                'application/json; charset=utf-8',
+        ])
+        ->timeout(30)
+        ->post(
+            $this->url . '/cancel_signature',
+            [
+                'request' => 'CANCEL_SIGNATURE',
+
+                'request_id' =>
+                    \Illuminate\Support\Str::uuid()->toString(),
+
+                'user' => $this->user,
+
+                'signature_id' => $signatureId,
+            ]
+        );
+
+        if (! $respuesta->successful()) {
+            throw new RuntimeException(
+                'Click & Sign respondió con HTTP '
+                . $respuesta->status()
+                . ' al cancelar la firma.'
+            );
+        }
+
+        $datos = $respuesta->json();
+
+        if (
+            ! is_array($datos)
+            || (int) ($datos['code'] ?? 0) !== 200
+            || ($datos['status'] ?? '') !== 'Success'
+        ) {
+            throw new RuntimeException(
+                'Click & Sign rechazó CANCEL_SIGNATURE: '
+                . (
+                    $datos['status']
+                    ?? 'respuesta desconocida'
+                )
+            );
+        }
+
+        if (
+            (string) ($datos['signature']['signature_id'] ?? '')
+            !== $signatureId
+        ) {
+            throw new RuntimeException(
+                'Click & Sign no confirmó el identificador de la firma cancelada.'
+            );
+        }
+
+        return $datos;
+    }
+
     public function obtenerListaArchivos(
         string $signatureId,
         ?string $fileGroup = null

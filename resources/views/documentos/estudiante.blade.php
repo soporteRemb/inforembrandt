@@ -746,6 +746,26 @@
                     @endif
                 </div>
             </div>
+
+            @if(
+                $firmaElectronica->estado === 'en_proceso'
+                && filled($firmaElectronica->signature_id)
+                && auth()->user()->can('editar_estudiantes')
+            )
+                <button
+                    type="button"
+                    class="doc-btn"
+                    style="
+                        background: white;
+                        color: #b91c1c;
+                        border: 1px solid #fca5a5;
+                    "
+                    onclick="cancelarProcesoFirma(this, {{ $firmaElectronica->id }})"
+                >
+                    Cancelar proceso de firma
+                </button>
+            @endif
+
         </div>
 
     @elseif(
@@ -934,6 +954,68 @@
 const studentId = {{ $student->id }};
 const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 const userName  = '{{ auth()->user()->name }}';
+
+async function cancelarProcesoFirma(boton, firmaId) {
+    const confirmado = window.confirm(
+        '¿Está seguro de cancelar el proceso de firma electrónica?\n\n'
+        + 'El enlace enviado al acudiente dejará de estar disponible '
+        + 'para firmar y podrá realizar un nuevo envío.'
+    );
+
+    if (! confirmado) {
+        return;
+    }
+
+    const textoOriginal = boton.textContent;
+
+    boton.disabled = true;
+    boton.innerHTML =
+        '<span class="spinner"></span> Cancelando...';
+
+    try {
+        const respuesta = await fetch(
+            `/students/${studentId}/firma-electronica/cancelar`,
+            {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': csrfToken,
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    firma_id: firmaId,
+                }),
+            }
+        );
+
+        const resultado = await respuesta.json();
+
+        if (! respuesta.ok || ! resultado.ok) {
+            throw new Error(
+                resultado.mensaje
+                || 'No fue posible cancelar el proceso de firma.'
+            );
+        }
+
+        showToast(
+            resultado.mensaje
+            || 'Proceso de firma cancelado correctamente.'
+        );
+
+        setTimeout(() => {
+            window.location.reload();
+        }, 1200);
+
+    } catch (error) {
+        showToast(
+            error.message
+            || 'No fue posible confirmar la cancelación.'
+        );
+
+        boton.disabled = false;
+        boton.textContent = textoOriginal;
+    }
+}
 
 async function abrirModalFirma() {
     const modal = document.getElementById('modalFirma');

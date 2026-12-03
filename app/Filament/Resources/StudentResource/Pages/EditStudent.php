@@ -78,6 +78,7 @@ class EditStudent extends EditRecord
         return $data;
     }
 
+
     protected function afterSave(): void
     {
         DB::transaction(function () {
