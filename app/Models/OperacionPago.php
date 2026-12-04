@@ -16,9 +16,23 @@ class OperacionPago extends Model
     protected $table = 'operaciones_pago';
 
     protected $fillable = [
-        'uuid', 'sede_id', 'periodo_lectivo_id', 'student_id', 'recibido_de',
-        'subtotal', 'total_descuentos', 'total_recibido', 'estado',
-        'registrado_por', 'registrado_en', 'anulado_por', 'anulado_en', 'motivo_anulacion',
+        'uuid', 'sede_id',
+        'periodo_lectivo_id',
+        'student_id',
+        'nombre_persona',
+        'documento_persona',
+        'grado_persona',
+        'curso_persona',
+        'recibido_de',
+        'subtotal',
+        'total_descuentos',
+        'total_recibido',
+        'estado',
+        'registrado_por',
+        'registrado_en',
+        'anulado_por',
+        'anulado_en',
+        'motivo_anulacion',
     ];
 
     protected $casts = [

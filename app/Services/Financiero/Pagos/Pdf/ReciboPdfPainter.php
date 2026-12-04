@@ -431,13 +431,17 @@ class ReciboPdfPainter
         $columnas = [
             [
                 'ancho' => 76.0,
-                'etiqueta' => 'ESTUDIANTE',
+                'etiqueta' => ($data['es_otros_ingresos'] ?? false)
+                    ? 'NOMBRE'
+                    : 'ESTUDIANTE',
                 'valor' => $data['estudiante']['nombre'] ?? '—',
             ],
             [
                 'ancho' => 29.0,
                 'etiqueta' => 'CÓDIGO',
-                'valor' => $data['estudiante']['codigo'] ?? '—',
+                'valor' => ($data['es_otros_ingresos'] ?? false)
+                    ? ''
+                    : ($data['estudiante']['codigo'] ?? '—'),
             ],
             [
                 'ancho' => 39.0,
@@ -682,6 +686,7 @@ class ReciboPdfPainter
                 alto: $altoFila,
                 texto: $linea['mes'] ?? '',
                 alineacion: 'L',
+                tamano: 5.8,
             );
 
             /*
@@ -1086,7 +1091,10 @@ class ReciboPdfPainter
         */
         $textoValor = trim((string) $valor);
 
-        if ($textoValor === '') {
+        if (
+            $textoValor === ''
+            && $etiqueta !== 'CÓDIGO'
+        ) {
             $textoValor = '—';
         }
 

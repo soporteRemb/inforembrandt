@@ -3737,6 +3737,19 @@
         }
 
 
+        /* Botón Otros ingresos */
+        .pagos-btn-otros-ingresos {
+            background-color: #f0fdf4;
+            border: 1px solid #bbf7d0;
+            color: #15803d;
+        }
+
+        .pagos-btn-otros-ingresos:hover {
+            background-color: #dcfce7;
+            border-color: #86efac;
+        }
+
+
 
     </style>
 
@@ -3775,6 +3788,17 @@
 
                 <button
                     type="button"
+                    class="pagos-header-action pagos-btn-otros-ingresos"
+                    wire:click="cambiarModoOtrosIngresos"
+                    wire:target="cambiarModoOtrosIngresos"
+                    @disabled(!empty($colaPagos))
+                >
+                    <x-heroicon-o-banknotes />
+                    <span>{{ $modoOtrosIngresos ? 'Volver a pagos de estudiantes' : 'Otros ingresos' }}</span>
+                </button>
+
+                <button
+                    type="button"
                     class="pagos-header-action"
                     wire:click="generarExtracto"
                     wire:loading.attr="disabled"
@@ -3803,6 +3827,7 @@
                     type="button"
                     class="pagos-header-action"
                     wire:click="abrirModalBuscarRecibo"
+                    @disabled($modoOtrosIngresos)
                     title="Buscar un recibo para imprimir o reimprimir"
                 >
                     <x-heroicon-o-printer />
@@ -3827,6 +3852,55 @@
         {{-- =========================================================
             3. BÚSQUEDA E INFORMACIÓN DEL ESTUDIANTE
         ========================================================== --}}
+        @if($modoOtrosIngresos)
+        <section
+            class="pagos-card"
+            wire:key="datos-otros-ingresos"
+            style="padding:12px;"
+        >
+            <div
+                class="pagos-panel-header"
+                style="padding:0 0 10px; margin-bottom:10px;"
+            >
+                <h2 class="pagos-panel-title">Otros ingresos — Datos de la persona</h2>
+                <button
+                    type="button"
+                    class="pagos-header-action pagos-btn-otros-ingresos"
+                    wire:click="abrirModalBuscarOtrosIngresos"
+                    wire:loading.attr="disabled"
+                    wire:target="abrirModalBuscarOtrosIngresos"
+                    @disabled(!empty($colaPagos))
+                >
+                    <x-heroicon-o-magnifying-glass />
+                    <span>Buscar recibos</span>
+                </button>
+            </div>
+            <div class="pagos-field-grid pagos-field-grid-2">
+                @foreach([
+                    'nombrePersona' => ['Nombre completo',255,true],
+                    'documentoPersona' => ['Documento',50,true],
+                    'gradoPersona' => ['Grado',100,false],
+                    'cursoPersona' => ['Curso',100,false]
+                ] as $campo => $config)
+                    <div
+                        class="pagos-field"
+                        wire:key="persona-{{ $campo }}"
+                    >
+                        <label for="otros-{{ $campo }}">{{ $config[0] }} @if($config[2])<span class="pagos-required">*</span>@endif</label>
+                        <input
+                            id="otros-{{ $campo }}"
+                            type="text"
+                            class="pagos-input"
+                            wire:model.live.debounce.300ms="{{ $campo }}"
+                            maxlength="{{ $config[1] }}"
+                            @disabled(!empty($colaPagos))
+                        >
+                        @error($campo)<small class="pagos-text-red">{{ $message }}</small>@enderror
+                    </div>
+                @endforeach
+            </div>
+        </section>
+        @else
         <section class="pagos-card pagos-student-card">
 
             <div class="pagos-student-left">
@@ -4085,6 +4159,7 @@
             5. ZONA PRINCIPAL DE PAGO
             Registrar pago + cola de pagos
         ========================================================== --}}
+        @endif
         <div class="pagos-work-grid">
 
             {{-- =====================================================
@@ -4108,6 +4183,38 @@
                         ====================================================== --}}
                         <div class="pagos-register-column pagos-register-column-payment">
 
+                            @if($modoOtrosIngresos)
+                            <div
+                                class="pagos-field"
+                                wire:key="concepto-otros-ingresos"
+                            >
+                                <label>Concepto <span class="pagos-required">*</span></label>
+                                <select
+                                    class="pagos-select"
+                                    wire:model.live="conceptoOtroIngresoId"
+                                >
+                                    <option value="">Seleccione un concepto</option>
+                                    @foreach($conceptosOtrosIngresos as $concepto)
+                                        <option value="{{ $concepto['id'] }}">{{ $concepto['codigo'] }} — {{ $concepto['descripcion'] }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div
+                                class="pagos-field"
+                                wire:key="mes-otros-ingresos"
+                            >
+                                <label>Mes asociado (opcional)</label>
+                                <select
+                                    class="pagos-select"
+                                    wire:model.live="mesPeriodoPago"
+                                >
+                                    <option value="">Sin mes asociado</option>
+                                    @foreach($this->mesesOtrosIngresos as $mes)
+                                        <option value="{{ $mes }}">{{ $mes }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            @else
                             {{-- Concepto --}}
                             <div class="pagos-field">
                                 <label>
@@ -4153,6 +4260,7 @@
                                 </small>
                             </div>
 
+                            @endif
                             {{-- Valor y descuento --}}
                             <div class="pagos-payment-values-grid">
 
@@ -4168,7 +4276,7 @@
                                         class="pagos-input pagos-input-money"
                                         wire:model.blur="valorPago"
                                         placeholder="0"
-                                        @disabled(! $movimientoSeleccionadoId)
+                                        @disabled($modoOtrosIngresos ? ! $conceptoOtroIngresoId : ! $movimientoSeleccionadoId)
                                     >
                                 </div>
 
@@ -4181,7 +4289,7 @@
                                         class="pagos-input pagos-input-money"
                                         wire:model.blur="descuentoPago"
                                         placeholder="0"
-                                        @disabled(! $movimientoSeleccionadoId)
+                                        @disabled($modoOtrosIngresos ? ! $conceptoOtroIngresoId : ! $movimientoSeleccionadoId)
                                     >
                                 </div>
 
@@ -4217,7 +4325,7 @@
                                     <input
                                         type="text"
                                         class="pagos-input"
-                                        wire:model="referenciaPago"
+                                        @if($modoOtrosIngresos) wire:model.live="referenciaPago" @else wire:model="referenciaPago" @endif
                                         placeholder="-"
                                         @disabled(! ($this->formaPagoSeleccionada['requiere_referencia'] ?? false))
                                     >
@@ -4229,7 +4337,7 @@
                                     <input
                                         type="date"
                                         class="pagos-input"
-                                        wire:model="fechaConsignacion"
+                                        @if($modoOtrosIngresos) wire:model.live="fechaConsignacion" @else wire:model="fechaConsignacion" @endif
                                         @disabled(! ($this->formaPagoSeleccionada['requiere_fecha_consignacion'] ?? false))
                                     >
                                 </div>
@@ -4680,6 +4788,7 @@
                 6. ZONA DE CONSULTA
                 Obligaciones + historial de pagos
             ========================================================== --}}
+            @if(!$modoOtrosIngresos)
             <div class="pagos-info-grid">
 
             {{-- =====================================================
@@ -5272,8 +5381,10 @@
             </section>
 
         </div>
+            @endif
+        </div>
 
-
+        @if(!$modoOtrosIngresos)
         {{-- =========================================================
             7. ACUERDOS DE PAGO
         ========================================================== --}}
@@ -5478,6 +5589,7 @@
 
 
 
+        @endif
         {{-- =========================================================
             8. MODALES
         ========================================================== --}}
@@ -5599,7 +5711,7 @@
 
                                 {{-- ESTUDIANTE --}}
                                 <section class="pagos-receipt-detail-section">
-                                    <h3>Estudiante</h3>
+                                    <h3>{{ ($detalleRecibo['es_otros_ingresos'] ?? false) ? 'Datos de la persona' : 'Estudiante' }}</h3>
 
                                     <div class="pagos-receipt-detail-grid">
                                         <div>
@@ -6095,7 +6207,7 @@
                                 <input
                                     type="hidden"
                                     name="student_id"
-                                    value="{{ $student_id }}"
+                                    value="{{ $detalleRecibo['estudiante']['id'] ?? '' }}"
                                 >
 
                                 <input
@@ -6178,7 +6290,7 @@
                         <input
                             type="hidden"
                             name="student_id"
-                            value="{{ $student_id }}"
+                            value="{{ $detalleRecibo['estudiante']['id'] ?? '' }}"
                         >
 
                         <input
@@ -6908,6 +7020,144 @@
 
 
 
+
+        @if($mostrarModalBuscarOtrosIngresos && $modoOtrosIngresos)
+            <div
+                class="pagos-modal-backdrop"
+                wire:click.self="cerrarModalBuscarOtrosIngresos"
+                wire:key="modal-buscar-otros-ingresos"
+            >
+                <div
+                    class="pagos-modal-card"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Buscar recibos de Otros ingresos"
+                    style="width:min(680px,94vw); display:flex; flex-direction:column;"
+                >
+                    <div class="pagos-modal-header">
+                        <div><h3>Buscar recibos de Otros ingresos</h3></div>
+                        <button
+                            type="button"
+                            class="pagos-slideover-close"
+                            wire:click="cerrarModalBuscarOtrosIngresos"
+                            title="Cerrar"
+                        >
+                            <x-heroicon-o-x-mark />
+                        </button>
+                    </div>
+                    <div
+                        class="pagos-modal-body"
+                        style="display:flex; flex-direction:column; overflow:hidden;"
+                    >
+                        <div
+                            class="pagos-search"
+                            style="flex-shrink:0;"
+                        >
+                            <input
+                                type="text"
+                                wire:model.live.debounce.350ms="buscarOtrosIngresos"
+                                maxlength="255"
+                                placeholder="Nombre, documento o número de recibo"
+                                autocomplete="off"
+                                aria-label="Buscar recibos"
+                                autofocus
+                            >
+                            <x-heroicon-o-magnifying-glass class="pagos-search-icon" />
+                        </div>
+                        <small
+                            class="pagos-field-help"
+                            style="flex-shrink:0;"
+                        >Buscar por nombre, documento o número de recibo.</small>
+                        <div
+                            wire:loading
+                            wire:target="buscarOtrosIngresos"
+                            class="pagos-search-empty"
+                        >Buscando...</div>
+                        <div
+                            wire:loading.remove
+                            wire:target="buscarOtrosIngresos"
+                            style="min-height:0; overflow-y:auto; overscroll-behavior:contain;"
+                        >
+                            @forelse($resultadosOtrosIngresos as $resultado)
+                                <div
+                                    class="pagos-search-result"
+                                    style="
+                                        padding: 14px 0;
+                                        white-space: normal;
+                                        cursor: pointer;
+                                    "
+                                    wire:key="otro-recibo-{{ $resultado['operacion_pago_id'] }}"
+                                    wire:click.stop="verReciboOtrosIngresos({{ (int) $resultado['operacion_pago_id'] }})"
+                                >
+                                    <div
+                                        class="pagos-search-result-main"
+                                        style="flex:1;"
+                                    >
+                                        <strong>Recibo N.º {{ $resultado['numero_recibo'] ?? '' }}</strong>
+                                        <span
+                                            class="pagos-search-result-name"
+                                            style="white-space:normal; margin-top:5px;"
+                                        >{{ $resultado['nombre_persona'] ?? $resultado['nombre'] ?? '' }}</span>
+                                        <span class="pagos-search-result-meta">Documento: {{ $resultado['documento_persona'] ?? $resultado['documento'] ?? '' }}</span>
+                                        <span class="pagos-search-result-meta">{{ $resultado['fecha_pago'] ?? $resultado['fecha'] ?? '' }} @if(!empty($resultado['conceptos'])) · {{ is_array($resultado['conceptos']) ? implode(', ', array_filter($resultado['conceptos'], 'is_string')) : $resultado['conceptos'] }} @endif</span>
+                                        <span class="pagos-search-result-meta {{ in_array($resultado['estado'] ?? '', ['confirmada','confirmado'], true) ? 'pagos-text-green' : 'pagos-text-red' }}">{{ ucfirst(str_replace('_', ' ', $resultado['estado'] ?? '')) }}</span>
+                                    </div>
+                                    <div
+                                        style="
+                                            display: flex;
+                                            flex-direction: column;
+                                            align-items: flex-end;
+                                            gap: 8px;
+                                            flex-shrink: 0;
+                                        "
+                                    >
+                                        @if(isset($resultado['total_recibido']) || isset($resultado['total']))
+                                            <strong>
+                                                ${{ number_format((float) ($resultado['total_recibido'] ?? $resultado['total']), 0, ',', '.') }}
+                                            </strong>
+                                        @endif
+
+                                        <button
+                                            type="button"
+                                            class="pagos-search-result-meta pagos-text-blue"
+                                            style="cursor: pointer;"
+                                            wire:click="verReciboOtrosIngresos({{ (int) $resultado['operacion_pago_id'] }})"
+                                            wire:loading.attr="disabled"
+                                            wire:target="verReciboOtrosIngresos"
+                                        >
+                                            Ver recibo ›
+                                        </button>
+
+                                        @if(in_array($resultado['estado'] ?? '', ['confirmada', 'confirmado'], true))
+                                            <button
+                                                type="button"
+                                                class="pagos-search-result-meta pagos-text-red"
+                                                style="
+                                                    display: inline-flex;
+                                                    align-items: center;
+                                                    gap: 4px;
+                                                    cursor: pointer;
+                                                "
+                                                wire:click.stop="abrirModalAnulacion({{ (int) $resultado['operacion_pago_id'] }})"
+                                                wire:loading.attr="disabled"
+                                                wire:target="abrirModalAnulacion"
+                                            >
+                                                <x-heroicon-o-no-symbol
+                                                    style="width: 13px; height: 13px;"
+                                                />
+                                                Anular pago
+                                            </button>
+                                        @endif
+                                    </div>
+                                </div>
+                            @empty
+                                <div class="pagos-search-empty">{{ trim($buscarOtrosIngresos) === '' ? 'Digite un dato para comenzar la búsqueda.' : 'No se encontraron recibos de Otros ingresos.' }}</div>
+                            @endforelse
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
 
         @if($mostrarModalBuscarRecibo)
             <div

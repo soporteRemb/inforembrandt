@@ -15,6 +15,7 @@ class ReciboPago extends Model
 
     public const ESTADO_CONFIRMADO = 'confirmado';
     public const ESTADO_ANULADO = 'anulado';
+    public const TIPO_OTROS_INGRESOS = 'otros_ingresos';
 
     protected $table = 'recibos_pago';
 
@@ -42,7 +43,12 @@ class ReciboPago extends Model
 
     public static function tiposRegistro(): array
     {
-        return [self::TIPO_OBLIGACION, self::TIPO_ANTICIPO_CONCEPTO, self::TIPO_SALDO_FAVOR];
+        return [
+            self::TIPO_OBLIGACION,
+            self::TIPO_ANTICIPO_CONCEPTO,
+            self::TIPO_SALDO_FAVOR,
+            self::TIPO_OTROS_INGRESOS,
+        ];
     }
 
     public static function estados(): array

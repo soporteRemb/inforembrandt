@@ -54,7 +54,13 @@ class BuscarReciboGlobalService
                 (int) $operacion->id,
 
             'student_id' =>
-                (int) $operacion->student_id,
+                $operacion->student_id === null
+                    ? null
+                    : (int) $operacion->student_id,
+
+            'es_otros_ingresos' =>
+                $operacion->student_id === null
+                    && $recibo->tipo_registro === ReciboPago::TIPO_OTROS_INGRESOS,
 
             'sede_id' =>
                 (int) $operacion->sede_id,

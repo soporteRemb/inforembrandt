@@ -197,10 +197,27 @@ class ResumenIngresosService
             $anulado = $recibo->estado
                 === ReciboPago::ESTADO_ANULADO;
 
-            $nombreEstudiante = trim(
-                ($estudiante?->apellidos ?? '') . ' ' .
-                ($estudiante?->nombres ?? '')
-            );
+            $esOtrosIngresos = $recibo->tipo_registro
+                === ReciboPago::TIPO_OTROS_INGRESOS;
+
+            $nombreEstudiante = $esOtrosIngresos
+                ? ($operacion?->nombre_persona ?? '')
+                : trim(
+                    ($estudiante?->apellidos ?? '') . ' ' .
+                    ($estudiante?->nombres ?? '')
+                );
+
+            $documento = $esOtrosIngresos
+                ? ($operacion?->documento_persona ?? '')
+                : ($estudiante?->documento ?? '');
+
+            $curso = $esOtrosIngresos
+                ? ($operacion?->curso_persona ?? '')
+                : (
+                    $estudiante?->course?->curso
+                    ?? $estudiante?->course?->descripcion
+                    ?? ''
+                );
 
             foreach ($formas as $indice => $forma) {
                 $pagoBancario = $bancarios->firstWhere(
@@ -222,7 +239,11 @@ class ResumenIngresosService
 
                     'recibo' => $recibo->numero_recibo,
 
-                    'codigo' => $estudiante?->codigo ?? '',
+                    'codigo' => $esOtrosIngresos
+                        ? ''
+                        : ($estudiante?->codigo ?? ''),
+
+                    'documento' => $documento,
 
                     'nombre_alumno' => $nombreEstudiante,
 
@@ -242,9 +263,7 @@ class ResumenIngresosService
                         ? 0
                         : (float) $recibo->descuento,
 
-                    'curso' => $estudiante?->course?->curso
-                        ?? $estudiante?->course?->descripcion
-                        ?? '',
+                    'curso' => $curso,
 
                     'consignacion' => filled(
                         $forma->numero_referencia
@@ -266,6 +285,10 @@ class ResumenIngresosService
                         ?? 'USUARIO NO DISPONIBLE',
 
                     'estado' => $recibo->estado,
+
+                    'observaciones' => $esOtrosIngresos
+                        ? 'Otros ingresos'
+                        : '',
                 ]);
             }
         }

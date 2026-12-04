@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Services\Financiero\Pagos\Pdf\ReciboPdfService;
+
+use App\Models\PeriodoLectivo;
+
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -17,20 +20,27 @@ class ReciboPdfController extends Controller
     ) {
         $usuarioId = auth()->id();
 
-        abort_unless($usuarioId, 403);
+        abort_unless(
+            $usuarioId && auth()->user()->can('ver_pagos'),
+            403
+        );
 
-        $studentId = (int) $request->integer('student_id');
+        $studentId = $request->integer('student_id') ?: null;
         $sedeId = (int) $request->integer('sede_id');
         $periodoLectivoId = (int) $request->integer(
             'periodo_lectivo_id'
         );
 
         abort_if(
-            ! $studentId
-            || ! $sedeId
+            ! $sedeId
             || ! $periodoLectivoId,
             422,
             'La información del recibo está incompleta.'
+        );
+
+        $this->validarContextoRecibo(
+            sedeId: $sedeId,
+            periodoLectivoId: $periodoLectivoId
         );
 
         try {
@@ -57,9 +67,13 @@ class ReciboPdfController extends Controller
                 [
                     'Content-Type' => 'application/pdf',
                     'Content-Disposition' =>
-                        'inline; filename="recibo-'
-                        . $resultado['identificador']
-                        . '.pdf"',
+                        'inline; filename="'
+                        . (
+                            $studentId === null
+                                ? basename($resultado['ruta_pdf'])
+                                : 'recibo-' . $resultado['identificador'] . '.pdf'
+                        )
+                        . '"',
                 ]
             );
         } catch (ValidationException $exception) {
@@ -87,20 +101,27 @@ class ReciboPdfController extends Controller
     ) {
         $usuarioId = auth()->id();
 
-        abort_unless($usuarioId, 403);
+        abort_unless(
+            $usuarioId && auth()->user()->can('ver_pagos'),
+            403
+        );
 
-        $studentId = (int) $request->integer('student_id');
+        $studentId = $request->integer('student_id') ?: null;
         $sedeId = (int) $request->integer('sede_id');
         $periodoLectivoId = (int) $request->integer(
             'periodo_lectivo_id'
         );
 
         abort_if(
-            ! $studentId
-            || ! $sedeId
+            ! $sedeId
             || ! $periodoLectivoId,
             422,
             'La información del recibo está incompleta.'
+        );
+
+        $this->validarContextoRecibo(
+            sedeId: $sedeId,
+            periodoLectivoId: $periodoLectivoId
         );
 
         try {
@@ -128,9 +149,13 @@ class ReciboPdfController extends Controller
                 [
                     'Content-Type' => 'application/pdf',
                     'Content-Disposition' =>
-                        'inline; filename="recibo-'
-                        . $resultado['identificador']
-                        . '.pdf"',
+                        'inline; filename="'
+                        . (
+                            $studentId === null
+                                ? basename($resultado['ruta_pdf'])
+                                : 'recibo-' . $resultado['identificador'] . '.pdf'
+                        )
+                        . '"',
                 ]
             );
         } catch (ValidationException $exception) {
@@ -149,5 +174,37 @@ class ReciboPdfController extends Controller
                 'Ocurrió un error al generar la reimpresión.'
             );
         }
+    }
+
+    protected function validarContextoRecibo(
+        int $sedeId,
+        int $periodoLectivoId
+    ): void {
+        $sedeSesionId = (int) session('sede_id');
+        $anioActivo = session('anio');
+
+        $periodoSesionId = PeriodoLectivo::query()
+            ->where('sede_id', $sedeSesionId)
+            ->when(
+                $anioActivo,
+                fn ($query) => $query->where(
+                    'nombre',
+                    (string) $anioActivo
+                ),
+                fn ($query) => $query->where(
+                    'id',
+                    (int) session('periodo_lectivo_id')
+                )
+            )
+            ->value('id');
+
+        abort_unless(
+            $sedeSesionId > 0
+            && $periodoSesionId
+            && $sedeId === $sedeSesionId
+            && $periodoLectivoId === (int) $periodoSesionId,
+            403,
+            'El recibo no corresponde al contexto activo de la sesión.'
+        );
     }
 }

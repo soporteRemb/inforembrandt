@@ -21,7 +21,7 @@ class DetalleReciboService
 
     public function consultar(
         int $operacionPagoId,
-        int $studentId,
+        ?int $studentId,
         int $sedeId,
         int $periodoLectivoId,
     ): array {
@@ -175,6 +175,9 @@ class DetalleReciboService
 
         $student = $operacion->student;
 
+        $esOtrosIngresos = $operacion->student_id === null
+            && $primerRecibo?->tipo_registro === ReciboPago::TIPO_OTROS_INGRESOS;
+
         $nombreEstudiante = trim(implode(' ', array_filter([
             $student?->primer_nombre,
             $student?->segundo_nombre,
@@ -242,13 +245,25 @@ class DetalleReciboService
                 ?? $operacion->registradoPor?->nombre
                 ?? 'Usuario no disponible',
 
+            'es_otros_ingresos' => $esOtrosIngresos,
+
             'estudiante' => [
-                'id' => (int) $student?->id,
-                'nombre' => $nombreEstudiante,
-                'codigo' => $student?->codigo,
-                'documento' => $student?->documento,
-                'grado' => $student?->course?->grado,
-                'curso' => $student?->course?->curso,
+                'id' => $esOtrosIngresos ? null : (int) $student?->id,
+                'nombre' => $esOtrosIngresos
+                    ? $operacion->nombre_persona
+                    : $nombreEstudiante,
+                'codigo' => $esOtrosIngresos
+                    ? ''
+                    : $student?->codigo,
+                'documento' => $esOtrosIngresos
+                    ? $operacion->documento_persona
+                    : $student?->documento,
+                'grado' => $esOtrosIngresos
+                    ? $operacion->grado_persona
+                    : $student?->course?->grado,
+                'curso' => $esOtrosIngresos
+                    ? $operacion->curso_persona
+                    : $student?->course?->curso,
             ],
 
             /*

@@ -4,6 +4,8 @@ namespace App\Filament\Pages;
 
 use App\Models\PeriodoLectivo;
 use App\Models\OrdenPago;
+use App\Models\ConceptoCobro;
+use App\Services\Financiero\Pagos\RegistrarOtrosIngresosService;
 
 use App\Services\Financiero\Pagos\PagosService;
 use App\Services\Financiero\Pagos\RegistrarPagoService;
@@ -16,6 +18,7 @@ use App\Services\Financiero\Pagos\CrearAcuerdoPagoService;
 use App\Services\Financiero\Pagos\ActualizarEstadoAcuerdoPagoService;
 use App\Services\Financiero\Pagos\ActualizarAcuerdoPagoService;
 use App\Services\Financiero\Pagos\BuscarReciboGlobalService;
+use App\Services\Financiero\Pagos\BuscarRecibosOtrosIngresosService;
 use App\Services\Financiero\Pagos\ExportarArchivoPlanoBancarioService;
 use App\Services\Financiero\Pagos\HistorialOperacionesBancariasService;
 use App\Services\Financiero\Pagos\Bancos\LeerArchivoBancoService;
@@ -84,6 +87,24 @@ class Pagos extends Page
     | BÚSQUEDA DEL ESTUDIANTE
     |--------------------------------------------------------------------------
     */
+
+    #[Locked]
+    public bool $modoOtrosIngresos = false;
+
+    public string $nombrePersona = '';
+    public string $documentoPersona = '';
+    public string $gradoPersona = '';
+    public string $cursoPersona = '';
+    public ?int $conceptoOtroIngresoId = null;
+    #[Locked]
+    public array $conceptosOtrosIngresos = [];
+    #[Locked]
+    public array $personaColaOtrosIngresos = [];
+
+    public bool $mostrarModalBuscarOtrosIngresos = false;
+    public string $buscarOtrosIngresos = '';
+    #[Locked]
+    public array $resultadosOtrosIngresos = [];
 
     public string $buscarEstudiante = '';
 
@@ -1016,6 +1037,10 @@ class Pagos extends Page
 
     public function updatedBuscarEstudiante(): void
     {
+        if ($this->modoOtrosIngresos) {
+            return;
+        }
+
         $termino = trim($this->buscarEstudiante);
 
         if (
@@ -1071,6 +1096,9 @@ class Pagos extends Page
 
     public function seleccionarEstudiante(int $studentId): void
     {
+        if ($this->modoOtrosIngresos) {
+            return;
+        }
         if (! $this->sede_id || ! $this->periodo_lectivo_id) {
             return;
         }
@@ -1345,6 +1373,9 @@ class Pagos extends Page
 
     public function limpiarEstudiante(): void
     {
+        if ($this->modoOtrosIngresos) {
+            return;
+        }
         $this->student_id = null;
         $this->estudianteSeleccionado = [];
         $this->buscarEstudiante = '';
@@ -1421,6 +1452,13 @@ class Pagos extends Page
 
     public function getPuedeConfirmarColaProperty(): bool
     {
+        if ($this->modoOtrosIngresos) {
+            return $this->personaColaOtrosIngresos !== []
+                && $this->personaOtrosIngresos() === $this->personaColaOtrosIngresos
+                && count($this->colaPagos) > 0
+                && $this->subtotalCola > 0;
+        }
+
         return $this->student_id !== null
             && count($this->colaPagos) > 0
             && $this->subtotalCola > 0;
@@ -1458,8 +1496,273 @@ class Pagos extends Page
         return number_format($numero, 0, ',', '.');
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | OTROS INGRESOS
+    |--------------------------------------------------------------------------
+    */
+
+    public function cambiarModoOtrosIngresos(): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        if (! empty($this->colaPagos)) {
+            Notification::make()->title('Finalice o retire los pagos de la cola antes de cambiar de modo.')->warning()->send();
+            return;
+        }
+
+        $this->cerrarModalBuscarOtrosIngresos();
+        $activar = ! $this->modoOtrosIngresos;
+        if ($activar) {
+            try {
+                $this->obtenerContextoImportacionBancaria();
+            } catch (Throwable $e) {
+                Notification::make()->title('Actualice el contexto de sede y periodo lectivo.')->warning()->send();
+                return;
+            }
+        }
+
+        $this->modoOtrosIngresos = false;
+        $this->limpiarEstudiante();
+        $this->nombrePersona = '';
+        $this->documentoPersona = '';
+        $this->gradoPersona = '';
+        $this->cursoPersona = '';
+        $this->conceptoOtroIngresoId = null;
+        $this->personaColaOtrosIngresos = [];
+        $this->conceptosOtrosIngresos = [];
+        $this->modoOtrosIngresos = $activar;
+        $this->resetValidation();
+
+        $this->formasPago = app(PagosService::class)->obtenerFormasPagoActivas()
+            ->filter(fn ($forma) => ! $activar || mb_strtoupper(trim($forma->nombre)) !== 'PSE')
+            ->map(fn ($forma) => [
+                'id' => $forma->id,
+                'nombre' => $forma->nombre,
+                'requiere_referencia' => (bool) $forma->requiere_referencia,
+                'requiere_fecha_consignacion' => (bool) $forma->requiere_fecha_consignacion,
+                'aplica_comision_bancaria' => (bool) $forma->aplica_comision_bancaria,
+            ])->values()->toArray();
+        $this->formaPagoId = $this->formasPago[0]['id'] ?? null;
+
+        if ($activar) {
+            $this->conceptosOtrosIngresos = ConceptoCobro::query()
+                ->where('sede_id', $this->sede_id)
+                ->where('periodo_lectivo_id', $this->periodo_lectivo_id)
+                ->where('activo', true)->orderBy('codigo')->orderBy('id')
+                ->get(['id', 'codigo', 'descripcion'])->toArray();
+        }
+    }
+
+    public function abrirModalBuscarOtrosIngresos(): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        if (! $this->modoOtrosIngresos || ! empty($this->colaPagos)) {
+            return;
+        }
+
+        $this->buscarOtrosIngresos = '';
+        $this->resultadosOtrosIngresos = [];
+        $this->mostrarModalBuscarOtrosIngresos = true;
+    }
+
+    public function cerrarModalBuscarOtrosIngresos(): void
+    {
+        $this->mostrarModalBuscarOtrosIngresos = false;
+        $this->buscarOtrosIngresos = '';
+        $this->resultadosOtrosIngresos = [];
+    }
+
+    public function updatedBuscarOtrosIngresos(): void
+    {
+        abort_unless(static::canAccess(), 403);
+        $this->resultadosOtrosIngresos = [];
+
+        if (! $this->modoOtrosIngresos || ! $this->mostrarModalBuscarOtrosIngresos) {
+            return;
+        }
+
+        $termino = trim($this->buscarOtrosIngresos);
+        if ($termino === '' || mb_strlen($termino) > 255) {
+            return;
+        }
+
+        try {
+            $contexto = $this->obtenerContextoImportacionBancaria();
+            $this->resultadosOtrosIngresos = app(BuscarRecibosOtrosIngresosService::class)
+                ->buscar($termino, $contexto['sede_id'], $contexto['periodo_lectivo_id']);
+        } catch (Throwable $e) {
+            report($e);
+            Notification::make()->title('No fue posible buscar los recibos.')->warning()->send();
+        }
+    }
+
+    public function verReciboOtrosIngresos(int $operacionPagoId): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        if (! $this->modoOtrosIngresos || ! $this->mostrarModalBuscarOtrosIngresos
+            || ! empty($this->colaPagos)
+            || ! collect($this->resultadosOtrosIngresos)->contains('operacion_pago_id', $operacionPagoId)) {
+            return;
+        }
+
+        try {
+            $contexto = $this->obtenerContextoImportacionBancaria();
+            $detalle = app(DetalleReciboService::class)->consultar(
+                operacionPagoId: $operacionPagoId,
+                studentId: null,
+                sedeId: $contexto['sede_id'],
+                periodoLectivoId: $contexto['periodo_lectivo_id'],
+            );
+
+            if (! ($detalle['es_otros_ingresos'] ?? false)) {
+                return;
+            }
+
+            $this->detalleRecibo = $detalle;
+            $this->operacionDetalleReciboId = $operacionPagoId;
+            $this->cerrarModalBuscarOtrosIngresos();
+            $this->mostrarDetalleRecibo = true;
+        } catch (Throwable $e) {
+            report($e);
+            Notification::make()->title('No fue posible abrir el recibo.')->danger()->send();
+        }
+    }
+
+    protected function personaOtrosIngresos(): array
+    {
+        return [
+            'nombre_persona' => trim($this->nombrePersona),
+            'documento_persona' => trim($this->documentoPersona),
+            'grado_persona' => trim($this->gradoPersona),
+            'curso_persona' => trim($this->cursoPersona),
+        ];
+    }
+
+    public function getMesesOtrosIngresosProperty(): array
+    {
+        return [1 => 'ENERO', 2 => 'FEBRERO', 3 => 'MARZO', 4 => 'ABRIL', 5 => 'MAYO', 6 => 'JUNIO', 7 => 'JULIO', 8 => 'AGOSTO', 9 => 'SEPTIEMBRE', 10 => 'OCTUBRE', 11 => 'NOVIEMBRE', 12 => 'DICIEMBRE'];
+    }
+
+    protected function puedeAdicionarOtroIngreso(): bool
+    {
+        $persona = $this->personaOtrosIngresos();
+        $forma = $this->formaPagoSeleccionada;
+        $porcentaje = str_replace(',', '.', trim($this->porcentajeComision));
+
+        return $this->student_id === null
+            && $persona['nombre_persona'] !== '' && $persona['documento_persona'] !== ''
+            && (empty($this->colaPagos) || $persona === $this->personaColaOtrosIngresos)
+            && collect($this->conceptosOtrosIngresos)->contains('id', $this->conceptoOtroIngresoId)
+            && ($this->mesPeriodoPago === '' || in_array($this->mesPeriodoPago, $this->mesesOtrosIngresos, true))
+            && trim($this->recibiDe) !== '' && $this->totalTransaccion > 0
+            && $this->valorPagoNumerico <= 9999999999999.99
+            && $forma && mb_strtoupper(trim($forma['nombre'])) !== 'PSE'
+            && (! $forma['requiere_referencia'] || trim($this->referenciaPago) !== '')
+            && (! $forma['requiere_fecha_consignacion'] || filled($this->fechaConsignacion))
+            && (! $this->aplicaComisionBancaria || (preg_match('/^\d{1,3}(?:\.\d{1,4})?$/', $porcentaje) && (float) $porcentaje > 0 && (float) $porcentaje <= 100));
+    }
+
+    protected function adicionarOtroIngreso(): void
+    {
+        abort_unless(static::canAccess(), 403);
+        if (! $this->puedeAdicionarOtroIngreso()) {
+            Notification::make()->title('Complete los datos requeridos y conserve la misma persona de la cola.')->warning()->send();
+            return;
+        }
+        $this->validate([
+            'nombrePersona' => 'required|string|max:255',
+            'documentoPersona' => 'required|string|max:50',
+            'gradoPersona' => 'nullable|string|max:100',
+            'cursoPersona' => 'nullable|string|max:100',
+            'recibiDe' => 'required|string|max:180',
+            'detallePago' => 'nullable|string|max:500',
+            'referenciaPago' => 'nullable|string|max:150',
+            'fechaConsignacion' => 'nullable|date_format:Y-m-d',
+        ]);
+        $concepto = collect($this->conceptosOtrosIngresos)->firstWhere('id', $this->conceptoOtroIngresoId);
+        $mes = array_search($this->mesPeriodoPago, $this->mesesOtrosIngresos, true);
+        $this->personaColaOtrosIngresos = $this->personaOtrosIngresos();
+        $this->colaPagos[] = [
+            'fila_id' => ++$this->secuenciaCola,
+            'tipo_registro' => 'otros_ingresos',
+            'movimiento_id' => null,
+            'concepto_cobro_id' => $concepto['id'],
+            'concepto' => $concepto['descripcion'],
+            'mes' => $this->mesPeriodoPago,
+            'mes_numero' => $mes === false ? null : $mes,
+            'valor_original' => $this->valorPagoNumerico,
+            'valor_vigente' => $this->valorPagoNumerico,
+            'aumento_extemporaneo' => 0,
+            'tipo_limite_extemporaneo_id' => null,
+            'tipo_limite_texto' => null,
+            'fecha_vencimiento_aplicada' => null,
+            'saldo_anterior' => 0,
+            'descuento' => $this->descuentoPagoNumerico,
+            'valor_recibido' => $this->totalTransaccion,
+            'valor_aplicado' => 0,
+            'saldo_posterior' => 0,
+            'saldo_favor_generado' => 0,
+            'forma_pago_id' => $this->formaPagoId,
+            'forma_pago' => $this->formaPagoSeleccionada['nombre'],
+            'porcentaje_comision' => $this->aplicaComisionBancaria ? $this->porcentajeComisionNumerico : 0,
+            'valor_comision' => $this->valorComision,
+            'numero_referencia' => trim($this->referenciaPago),
+            'fecha_consignacion' => $this->fechaConsignacion,
+            'recibido_de' => trim($this->recibiDe),
+            'detalle' => trim($this->detallePago),
+        ];
+        $this->conceptoOtroIngresoId = null;
+        $this->limpiarTransaccionDespuesDeAdicionar();
+        Notification::make()->title('Pago adicionado a la cola.')->success()->send();
+    }
+
+    protected function confirmarOtrosIngresos(): void
+    {
+        abort_unless(static::canAccess(), 403);
+        if (! $this->puedeConfirmarCola || $this->student_id !== null || ! auth()->id()
+            || ! collect($this->colaPagos)->every(fn ($fila) => ($fila['tipo_registro'] ?? null) === 'otros_ingresos' && empty($fila['movimiento_id']))) {
+            Notification::make()->title('Revise la persona y los pagos de la cola.')->warning()->send();
+            return;
+        }
+        try {
+            $contexto = $this->obtenerContextoImportacionBancaria();
+            $resultado = app(RegistrarOtrosIngresosService::class)->registrar(
+                sedeId: $contexto['sede_id'],
+                periodoLectivoId: $contexto['periodo_lectivo_id'],
+                datosPersona: $this->personaColaOtrosIngresos,
+                colaPagos: $this->colaPagos,
+                recibidoDe: $this->colaPagos[0]['recibido_de'],
+                registradoPor: (int) auth()->id(),
+                fechaPago: now(),
+            );
+        } catch (ValidationException $e) {
+            Notification::make()->title('No fue posible registrar los pagos.')->body(collect($e->errors())->flatten()->first())->warning()->send();
+            return;
+        } catch (Throwable $e) {
+            report($e);
+            Notification::make()->title('No fue posible registrar los pagos.')->danger()->send();
+            return;
+        }
+        $this->limpiarColaPagos();
+        $this->nombrePersona = $this->documentoPersona = $this->gradoPersona = $this->cursoPersona = '';
+        $this->ultimoNumeroRecibo = (int) $resultado['numero_recibo'];
+        $this->ultimaOperacionPagoId = (int) $resultado['operacion_id'];
+        $this->resetValidation();
+        $this->abrirDetalleRecibo(
+            $this->ultimaOperacionPagoId,
+            app(DetalleReciboService::class),
+        );
+        Notification::make()->title('Otros ingresos registrados correctamente.')->body('Recibo N.º ' . $this->ultimoNumeroRecibo . ' · Total recibido: $' . number_format($resultado['total_recibido'], 0, ',', '.'))->success()->send();
+    }
+
     public function getPuedeAdicionarPagoProperty(): bool
     {
+        if ($this->modoOtrosIngresos) {
+            return $this->puedeAdicionarOtroIngreso();
+        }
         if (! $this->student_id) {
             return false;
         }
@@ -1534,6 +1837,10 @@ class Pagos extends Page
 
     public function adicionarPagoCola(): void
     {
+        if ($this->modoOtrosIngresos) {
+            $this->adicionarOtroIngreso();
+            return;
+        }
         if (! $this->puedeAdicionarPago) {
             Notification::make()
                 ->title('Información incompleta.')
@@ -1718,10 +2025,16 @@ class Pagos extends Page
             ->reject(fn (array $fila) => $fila['fila_id'] === $filaId)
             ->values()
             ->toArray();
+
+        if ($this->modoOtrosIngresos && empty($this->colaPagos)) {
+            $this->personaColaOtrosIngresos = [];
+        }
     }
 
     public function limpiarColaPagos(): void
     {
+        $this->personaColaOtrosIngresos = [];
+        $this->conceptoOtroIngresoId = null;
         $this->colaPagos = [];
         $this->secuenciaCola = 0;
 
@@ -1745,6 +2058,14 @@ class Pagos extends Page
     public function confirmarPagos(
         RegistrarPagoService $registrarPagoService
     ): void {
+        if ($this->modoOtrosIngresos) {
+            $this->confirmarOtrosIngresos();
+            return;
+        }
+        if (collect($this->colaPagos)->contains(fn ($fila) => ($fila['tipo_registro'] ?? null) === 'otros_ingresos')) {
+            Notification::make()->title('No se pueden mezclar tipos de pago.')->warning()->send();
+            return;
+        }
         if (! $this->puedeConfirmarCola) {
             Notification::make()
                 ->title('No hay pagos para confirmar.')
@@ -2099,7 +2420,7 @@ class Pagos extends Page
         DetalleReciboService $detalleReciboService,
     ): void {
         if (
-            ! $this->student_id
+            (! $this->student_id && ! $this->modoOtrosIngresos)
             || ! $this->sede_id
             || ! $this->periodo_lectivo_id
         ) {
@@ -2109,7 +2430,9 @@ class Pagos extends Page
         try {
             $this->detalleRecibo = $detalleReciboService->consultar(
                 operacionPagoId: $operacionPagoId,
-                studentId: (int) $this->student_id,
+                studentId: $this->modoOtrosIngresos
+                    ? null
+                    : (int) $this->student_id,
                 sedeId: (int) $this->sede_id,
                 periodoLectivoId: (int) $this->periodo_lectivo_id,
             );
@@ -2155,13 +2478,50 @@ class Pagos extends Page
     }
 
 
+    protected function obtenerStudentIdReciboImpresion(): ?int
+    {
+        abort_unless(static::canAccess(), 403);
+
+        $contexto = $this->obtenerContextoImportacionBancaria();
+
+        $operacion = \App\Models\OperacionPago::query()
+            ->whereKey($this->operacionDetalleReciboId)
+            ->where('sede_id', $contexto['sede_id'])
+            ->where('periodo_lectivo_id', $contexto['periodo_lectivo_id'])
+            ->firstOrFail();
+
+        if (
+            $operacion->student_id === null
+            && $operacion->recibos()->where(
+                'tipo_registro',
+                \App\Models\ReciboPago::TIPO_OTROS_INGRESOS
+            )->exists()
+        ) {
+            return null;
+        }
+
+        if (
+            ! $this->student_id
+            || (int) $operacion->student_id !== (int) $this->student_id
+        ) {
+            throw ValidationException::withMessages([
+                'impresion' => 'El recibo no corresponde al estudiante seleccionado.',
+            ]);
+        }
+
+        return (int) $operacion->student_id;
+    }
+
     public function imprimirRecibo(
         ReciboPdfService $reciboPdfService,
         DetalleReciboService $detalleReciboService,
     ): void {
         if (
             ! $this->operacionDetalleReciboId
-            || ! $this->student_id
+            || (
+                ! $this->student_id
+                && ! ($this->detalleRecibo['es_otros_ingresos'] ?? false)
+            )
             || ! $this->sede_id
             || ! $this->periodo_lectivo_id
         ) {
@@ -2185,6 +2545,8 @@ class Pagos extends Page
         }
 
         try {
+            $studentId = $this->obtenerStudentIdReciboImpresion();
+
             /*
             |--------------------------------------------------------------------------
             | Generar PDF y registrar impresión original
@@ -2192,7 +2554,7 @@ class Pagos extends Page
             */
             $resultado = $reciboPdfService->generarOriginal(
                 operacionPagoId: (int) $this->operacionDetalleReciboId,
-                studentId: (int) $this->student_id,
+                studentId: $studentId,
                 sedeId: (int) $this->sede_id,
                 periodoLectivoId: (int) $this->periodo_lectivo_id,
                 generadoPor: (int) $usuarioId,
@@ -2210,7 +2572,7 @@ class Pagos extends Page
             */
             $this->detalleRecibo = $detalleReciboService->consultar(
                 operacionPagoId: (int) $this->operacionDetalleReciboId,
-                studentId: (int) $this->student_id,
+                studentId: $studentId,
                 sedeId: (int) $this->sede_id,
                 periodoLectivoId: (int) $this->periodo_lectivo_id,
             );
@@ -2278,7 +2640,10 @@ class Pagos extends Page
     ): void {
         if (
             ! $this->operacionDetalleReciboId
-            || ! $this->student_id
+            || (
+                ! $this->student_id
+                && ! ($this->detalleRecibo['es_otros_ingresos'] ?? false)
+            )
             || ! $this->sede_id
             || ! $this->periodo_lectivo_id
         ) {
@@ -2302,6 +2667,8 @@ class Pagos extends Page
         }
 
         try {
+            $studentId = $this->obtenerStudentIdReciboImpresion();
+
             /*
             |--------------------------------------------------------------------------
             | Generar PDF de reimpresión y registrar R#
@@ -2309,7 +2676,7 @@ class Pagos extends Page
             */
             $resultado = $reciboPdfService->generarReimpresion(
                 operacionPagoId: (int) $this->operacionDetalleReciboId,
-                studentId: (int) $this->student_id,
+                studentId: $studentId,
                 sedeId: (int) $this->sede_id,
                 periodoLectivoId: (int) $this->periodo_lectivo_id,
                 generadoPor: (int) $usuarioId,
@@ -2323,7 +2690,7 @@ class Pagos extends Page
             */
             $this->detalleRecibo = $detalleReciboService->consultar(
                 operacionPagoId: (int) $this->operacionDetalleReciboId,
-                studentId: (int) $this->student_id,
+                studentId: $studentId,
                 sedeId: (int) $this->sede_id,
                 periodoLectivoId: (int) $this->periodo_lectivo_id,
             );
@@ -2387,7 +2754,10 @@ class Pagos extends Page
         if (
             ! $this->mostrarDetalleRecibo
             || ! $this->operacionDetalleReciboId
-            || ! $this->student_id
+            || (
+                ! $this->student_id
+                && ! ($this->detalleRecibo['es_otros_ingresos'] ?? false)
+            )
             || ! $this->sede_id
             || ! $this->periodo_lectivo_id
         ) {
@@ -2395,9 +2765,11 @@ class Pagos extends Page
         }
 
         try {
+            $studentId = $this->obtenerStudentIdReciboImpresion();
+
             $this->detalleRecibo = $detalleReciboService->consultar(
                 operacionPagoId: (int) $this->operacionDetalleReciboId,
-                studentId: (int) $this->student_id,
+                studentId: $studentId,
                 sedeId: (int) $this->sede_id,
                 periodoLectivoId: (int) $this->periodo_lectivo_id,
             );
@@ -2419,6 +2791,8 @@ class Pagos extends Page
     public function abrirModalAnulacion(
         int $operacionPagoId
     ): void {
+        abort_unless(static::canAccess(), 403);
+
         if ($operacionPagoId <= 0) {
             return;
         }
@@ -2447,9 +2821,10 @@ class Pagos extends Page
         AnularOperacionPagoService $anularOperacionPagoService,
         DetalleReciboService $detalleReciboService,
     ): void {
+        abort_unless(static::canAccess(), 403);
+
         if (
             ! $this->operacionAnularId
-            || ! $this->student_id
             || ! $this->sede_id
             || ! $this->periodo_lectivo_id
         ) {
@@ -2473,75 +2848,63 @@ class Pagos extends Page
         }
 
         try {
+            /*
+            |--------------------------------------------------------------------------
+            | Validar contexto e identificar la operación
+            |--------------------------------------------------------------------------
+            */
+
+            $contexto = $this->obtenerContextoImportacionBancaria();
+
+            $operacion = \App\Models\OperacionPago::query()
+                ->whereKey($this->operacionAnularId)
+                ->where('sede_id', $contexto['sede_id'])
+                ->where(
+                    'periodo_lectivo_id',
+                    $contexto['periodo_lectivo_id']
+                )
+                ->firstOrFail();
+
+            $esOtrosIngresos =
+                $operacion->student_id === null
+                && $operacion->recibos()->where(
+                    'tipo_registro',
+                    \App\Models\ReciboPago::TIPO_OTROS_INGRESOS
+                )->exists();
+
+            if (
+                ! $esOtrosIngresos
+                && (
+                    ! $this->student_id
+                    || (int) $operacion->student_id
+                        !== (int) $this->student_id
+                )
+            ) {
+                throw ValidationException::withMessages([
+                    'operacion' =>
+                        'El recibo no corresponde al estudiante seleccionado.',
+                ]);
+            }
+
+            $studentId = $esOtrosIngresos
+                ? null
+                : (int) $this->student_id;
+
+            /*
+            |--------------------------------------------------------------------------
+            | Ejecutar la anulación
+            |--------------------------------------------------------------------------
+            */
+
             $resultado = $anularOperacionPagoService->anular(
                 operacionPagoId: (int) $this->operacionAnularId,
-                studentId: (int) $this->student_id,
-                sedeId: (int) $this->sede_id,
-                periodoLectivoId: (int) $this->periodo_lectivo_id,
+                studentId: $studentId,
+                sedeId: $contexto['sede_id'],
+                periodoLectivoId: $contexto['periodo_lectivo_id'],
                 anuladoPor: (int) $usuarioId,
                 motivo: $this->motivoAnulacion,
             );
 
-            $operacionAnuladaId =
-                (int) $resultado['operacion_id'];
-
-            /*
-            |--------------------------------------------------------------------------
-            | Recordar si el detalle de esta operación estaba abierto
-            |--------------------------------------------------------------------------
-            */
-            $detalleEstabaAbierto =
-                $this->mostrarDetalleRecibo
-                && (int) $this->operacionDetalleReciboId
-                    === $operacionAnuladaId;
-
-            $this->cerrarModalAnulacion();
-
-            /*
-            |--------------------------------------------------------------------------
-            | Recargar cartera, obligaciones e historial
-            |--------------------------------------------------------------------------
-            */
-            $studentId = (int) $this->student_id;
-
-            $this->seleccionarEstudiante($studentId);
-
-            /*
-            |--------------------------------------------------------------------------
-            | Restaurar y actualizar el detalle anulado
-            |--------------------------------------------------------------------------
-            */
-            if ($detalleEstabaAbierto) {
-                $this->operacionDetalleReciboId =
-                    $operacionAnuladaId;
-
-                $this->detalleRecibo =
-                    $detalleReciboService->consultar(
-                        operacionPagoId:
-                            $operacionAnuladaId,
-
-                        studentId:
-                            (int) $this->student_id,
-
-                        sedeId:
-                            (int) $this->sede_id,
-
-                        periodoLectivoId:
-                            (int) $this->periodo_lectivo_id,
-                    );
-
-                $this->mostrarDetalleRecibo = true;
-            }
-
-            Notification::make()
-                ->title('Pago anulado correctamente.')
-                ->body(
-                    'Recibo N.º '
-                    . $resultado['numero_recibo']
-                    . '. La cartera del estudiante fue actualizada.'
-                )
-                ->success()
-                ->send();
         } catch (ValidationException $exception) {
             $mensaje = collect($exception->errors())
                 ->flatten()
@@ -2556,18 +2919,103 @@ class Pagos extends Page
                 ->warning()
                 ->persistent()
                 ->send();
+
+            return;
+
         } catch (Throwable $exception) {
             report($exception);
 
             Notification::make()
                 ->title('Ocurrió un error al anular el pago.')
                 ->body(
-                    'No se modificó ninguna parte de la operación. '
-                    . 'Revise el registro del sistema.'
+                    'Revise el registro del sistema.'
                 )
                 ->danger()
                 ->send();
+
+            return;
         }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Actualizar la pantalla después de la anulación
+        |--------------------------------------------------------------------------
+        */
+
+        $operacionAnuladaId = (int) $resultado['operacion_id'];
+
+        $detalleEstabaAbierto =
+            $this->mostrarDetalleRecibo
+            && (int) $this->operacionDetalleReciboId
+                === $operacionAnuladaId;
+
+        $this->cerrarModalAnulacion();
+
+        try {
+            /*
+            |--------------------------------------------------------------------------
+            | Recargar cartera únicamente para pagos de estudiantes
+            |--------------------------------------------------------------------------
+            */
+
+            if (! $esOtrosIngresos) {
+                $this->seleccionarEstudiante($studentId);
+            } elseif ($this->mostrarModalBuscarOtrosIngresos) {
+                $this->updatedBuscarOtrosIngresos();
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Restaurar y actualizar el detalle anulado
+            |--------------------------------------------------------------------------
+            */
+
+            if ($detalleEstabaAbierto) {
+                $this->operacionDetalleReciboId =
+                    $operacionAnuladaId;
+
+                $this->detalleRecibo =
+                    $detalleReciboService->consultar(
+                        operacionPagoId: $operacionAnuladaId,
+                        studentId: $studentId,
+                        sedeId: $contexto['sede_id'],
+                        periodoLectivoId: $contexto['periodo_lectivo_id'],
+                    );
+
+                $this->mostrarDetalleRecibo = true;
+            }
+
+        } catch (Throwable $exception) {
+            report($exception);
+
+            $this->cerrarDetalleRecibo();
+
+            Notification::make()
+                ->title('El pago fue anulado correctamente.')
+                ->body(
+                    'Actualice la pantalla para consultar '
+                    . 'la información del recibo.'
+                )
+                ->warning()
+                ->persistent()
+                ->send();
+
+            return;
+        }
+
+        Notification::make()
+            ->title('Pago anulado correctamente.')
+            ->body(
+                'Recibo N.º '
+                . $resultado['numero_recibo']
+                . (
+                    $esOtrosIngresos
+                        ? '. La anulación quedó registrada.'
+                        : '. La cartera del estudiante fue actualizada.'
+                )
+            )
+            ->success()
+            ->send();
     }
 
 
@@ -3325,6 +3773,11 @@ class Pagos extends Page
         BuscarReciboGlobalService $buscarReciboService,
         DetalleReciboService $detalleReciboService,
     ): void {
+        if ($this->modoOtrosIngresos) {
+            Notification::make()->title('Salga del modo Otros ingresos para buscar recibos.')->warning()->send();
+            return;
+        }
+
         $datos = $this->validate(
             [
                 'numeroReciboBusqueda' => [
@@ -3373,6 +3826,34 @@ class Pagos extends Page
                 )
                 ->warning()
                 ->send();
+
+            return;
+        }
+
+        if ($resultado['es_otros_ingresos'] ?? false) {
+            try {
+                $this->detalleRecibo = $detalleReciboService->consultar(
+                    operacionPagoId: (int) $resultado['operacion_pago_id'],
+                    studentId: null,
+                    sedeId: (int) $this->sede_id,
+                    periodoLectivoId: (int) $this->periodo_lectivo_id,
+                );
+
+                $this->operacionDetalleReciboId =
+                    (int) $resultado['operacion_pago_id'];
+
+                $this->cerrarModalBuscarRecibo();
+
+                $this->mostrarDetalleRecibo = true;
+            } catch (Throwable $exception) {
+                report($exception);
+
+                Notification::make()
+                    ->title('No fue posible abrir el recibo.')
+                    ->body('La información del recibo no está disponible.')
+                    ->danger()
+                    ->send();
+            }
 
             return;
         }

@@ -14,7 +14,7 @@ class ImpresionReciboService
      */
     public function registrarOriginal(
         int $operacionPagoId,
-        int $studentId,
+        ?int $studentId,
         int $sedeId,
         int $periodoLectivoId,
         int $generadoPor,
@@ -71,7 +71,7 @@ class ImpresionReciboService
      */
     public function registrarReimpresion(
         int $operacionPagoId,
-        int $studentId,
+        ?int $studentId,
         int $sedeId,
         int $periodoLectivoId,
         int $generadoPor,
@@ -196,7 +196,7 @@ class ImpresionReciboService
 
     private function obtenerOperacionBloqueada(
         int $operacionPagoId,
-        int $studentId,
+        ?int $studentId,
         int $sedeId,
         int $periodoLectivoId,
     ): OperacionPago {

@@ -169,14 +169,22 @@ Route::post(
     [CostosEstudianteController::class, 'asignarCostos']
 )->name('costos.estudiante.asignar');
 
-Route::post(
-    '/pagos/recibos/{operacionPagoId}/original',
-    [ReciboPdfController::class, 'original']
-)->name('pagos.recibos.original');
+/*
+|--------------------------------------------------------------------------
+| Impresión y reimpresión de recibos de caja
+|--------------------------------------------------------------------------
+*/
 
-Route::post(
-    '/pagos/recibos/{operacionPagoId}/reimpresion',
-    [ReciboPdfController::class, 'reimpresion']
-)->name('pagos.recibos.reimpresion');
+Route::middleware('auth')->group(function () {
+    Route::post(
+        '/pagos/recibos/{operacionPagoId}/original',
+        [ReciboPdfController::class, 'original']
+    )->name('pagos.recibos.original');
+
+    Route::post(
+        '/pagos/recibos/{operacionPagoId}/reimpresion',
+        [ReciboPdfController::class, 'reimpresion']
+    )->name('pagos.recibos.reimpresion');
+});
 
 require __DIR__.'/auth.php';

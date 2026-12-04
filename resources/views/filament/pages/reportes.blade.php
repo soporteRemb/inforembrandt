@@ -868,6 +868,7 @@
                                         <th>FECHA</th>
                                         <th>RECIBO</th>
                                         <th>CÓDIGO</th>
+                                        <th>DOCUMENTO</th>
                                         <th>NOMBRE DE ALUMNO</th>
                                         <th>CONCEPTO DE PAGO</th>
                                         <th class="reportes-money">VALOR</th>
@@ -878,6 +879,7 @@
                                         <th>BANCO</th>
                                         <th>OPERARIO</th>
                                         <th class="reportes-center">N.º</th>
+                                        <th>OBSERVACIONES</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -886,6 +888,7 @@
                                             <td>{{ $fila['fecha'] }}</td>
                                             <td>{{ $fila['recibo'] }}</td>
                                             <td>{{ $fila['codigo'] }}</td>
+                                            <td>{{ $fila['documento'] ?? '' }}</td>
                                             <td>{{ $fila['nombre_alumno'] }}</td>
                                             <td>{{ $fila['concepto'] }}</td>
                                             <td class="reportes-money">{{ $moneda($fila['valor']) }}</td>
@@ -896,10 +899,11 @@
                                             <td>{{ $fila['banco'] }}</td>
                                             <td>{{ $fila['operario'] }}</td>
                                             <td class="reportes-center">{{ $fila['numero'] }}</td>
+                                            <td>{{ $fila['observaciones'] ?? '' }}</td>
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="13" class="reportes-center">
+                                            <td colspan="15" class="reportes-center">
                                                 No se encontraron ingresos para los parámetros seleccionados.
                                             </td>
                                         </tr>

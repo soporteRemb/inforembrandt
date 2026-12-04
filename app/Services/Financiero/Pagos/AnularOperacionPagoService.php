@@ -25,7 +25,7 @@ class AnularOperacionPagoService
      */
     public function anular(
         int $operacionPagoId,
-        int $studentId,
+        ?int $studentId,
         int $sedeId,
         int $periodoLectivoId,
         int $anuladoPor,
@@ -123,6 +123,23 @@ class AnularOperacionPagoService
                 ]);
             }
 
+            $esOtrosIngresos = $operacion->student_id === null;
+
+            if (
+                $esOtrosIngresos
+                && $recibos->contains(
+                    fn (ReciboPago $recibo) =>
+                        $recibo->tipo_registro !== ReciboPago::TIPO_OTROS_INGRESOS
+                        || $recibo->student_id !== null
+                )
+            ) {
+                throw ValidationException::withMessages([
+                    'operacion' =>
+                        'La operación contiene recibos inconsistentes '
+                        . 'y requiere revisión.',
+                ]);
+            }
+
             /*
             |--------------------------------------------------------------------------
             | Validar dependencias del saldo a favor
@@ -130,8 +147,9 @@ class AnularOperacionPagoService
             | Si esta operación generó saldo a favor y otra operación lo
             | consumió posteriormente, primero debe anularse la consumidora.
             */
-            $dependencias =
-                $this->buscarDependenciasSaldoFavor(
+            $dependencias = $esOtrosIngresos
+                ? collect()
+                : $this->buscarDependenciasSaldoFavor(
                     operacion: $operacion,
                     recibos: $recibos,
                 );
@@ -176,8 +194,9 @@ class AnularOperacionPagoService
             | Revertir movimientos de saldo a favor
             |--------------------------------------------------------------------------
             */
-            $reversionesSaldoFavor =
-                $this->revertirMovimientosSaldoFavor(
+            $reversionesSaldoFavor = $esOtrosIngresos
+                ? collect()
+                : $this->revertirMovimientosSaldoFavor(
                     recibos: $recibos,
                     registradoPor: $anuladoPor,
                 );
@@ -232,8 +251,10 @@ class AnularOperacionPagoService
             |--------------------------------------------------------------------------
             */
 
-            app(RevertirConciliacionBancoService::class)
-                ->revertir($operacion);
+            if (! $esOtrosIngresos) {
+                app(RevertirConciliacionBancoService::class)
+                    ->revertir($operacion);
+            }
 
             $primerRecibo = $recibos->first();
 
@@ -647,7 +668,7 @@ class AnularOperacionPagoService
 
     private function validarDatosGenerales(
         int $operacionPagoId,
-        int $studentId,
+        ?int $studentId,
         int $sedeId,
         int $periodoLectivoId,
         int $anuladoPor,
@@ -659,7 +680,7 @@ class AnularOperacionPagoService
                 'No se encontró una operación válida.';
         }
 
-        if ($studentId <= 0) {
+        if ($studentId !== null && $studentId <= 0) {
             $errores['student_id'] =
                 'No se encontró un estudiante válido.';
         }

@@ -27,7 +27,7 @@ class ReciboPdfService
      */
     public function generarOriginal(
         int $operacionPagoId,
-        int $studentId,
+        ?int $studentId,
         int $sedeId,
         int $periodoLectivoId,
         int $generadoPor,
@@ -97,7 +97,7 @@ class ReciboPdfService
      */
     public function generarReimpresion(
         int $operacionPagoId,
-        int $studentId,
+        ?int $studentId,
         int $sedeId,
         int $periodoLectivoId,
         int $generadoPor,
@@ -280,12 +280,27 @@ class ReciboPdfService
             ?? now()->format('Y')
         );
 
-        $nombreArchivo = sprintf(
-            'recibo-%s-%s-%d.pdf',
-            $identificadorArchivo,
-            $nombreEstudiante,
-            $studentId
-        );
+        if ($data['es_otros_ingresos'] ?? false) {
+            $nombreArchivo = sprintf(
+                'recibo-%s-OTROSI.pdf',
+                $identificador
+            );
+        } else {
+            $nombreArchivo = sprintf(
+                'recibo-%s-%s-%d.pdf',
+                $identificadorArchivo,
+                $nombreEstudiante,
+                $studentId
+            );
+        }
+        if ($data['es_otros_ingresos'] ?? false) {
+            return sprintf(
+                'recibos/%s/otros-ingresos/sede-%d/%s',
+                $anio,
+                (int) $data['institucion']['id'],
+                $nombreArchivo
+            );
+        }
 
         return sprintf(
             'recibos/%s/%s',
