@@ -19,9 +19,11 @@ class ExportarEstudiantesMatriculadosExcelService
         string $nombrePeriodo
     ): BinaryFileResponse {
         $nombreArchivo = sprintf(
-            'Estudiantes_Matriculados_%s_%s.xlsx',
+            'Estudiantes_Matriculados_%s_%s_%s_a_%s.xlsx',
             Str::slug($nombreSede, '_'),
-            Str::slug($nombrePeriodo, '_')
+            Str::slug($nombrePeriodo, '_'),
+            $resultado['contexto']['fecha_desde'],
+            $resultado['contexto']['fecha_hasta']
         );
 
         $spreadsheet = new Spreadsheet();

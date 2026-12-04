@@ -688,6 +688,43 @@
 
         {{-- CONFIGURACIÓN: ESTUDIANTES MATRICULADOS --}}
         @if ($reporteSeleccionado === 'estudiantes_matriculados')
+
+            <div class="reportes-filtros">
+                <div class="reportes-field">
+                    <label class="reportes-label" for="matriculados-desde">
+                        Fecha desde <span class="reportes-required">*</span>
+                    </label>
+
+                    <input
+                        id="matriculados-desde"
+                        class="reportes-input"
+                        type="date"
+                        wire:model.live="fechaDesdeEstudiantesMatriculados"
+                    >
+
+                    @error('fechaDesdeEstudiantesMatriculados')
+                        <p class="reportes-error">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div class="reportes-field">
+                    <label class="reportes-label" for="matriculados-hasta">
+                        Fecha hasta <span class="reportes-required">*</span>
+                    </label>
+
+                    <input
+                        id="matriculados-hasta"
+                        class="reportes-input"
+                        type="date"
+                        wire:model.live="fechaHastaEstudiantesMatriculados"
+                    >
+
+                    @error('fechaHastaEstudiantesMatriculados')
+                        <p class="reportes-error">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
             <div class="reportes-actions">
                 <button
                     type="button"
@@ -1120,8 +1157,8 @@
                     <x-heroicon-o-document-chart-bar />
 
                     <p>
-                        Genere la vista previa del reporte de estudiantes
-                        matriculados para la sede y el periodo seleccionados.
+                        Seleccione el rango de fechas y genere
+                        la vista previa del reporte.
                     </p>
                 </div>
 
@@ -1138,7 +1175,13 @@
                 <div class="reportes-encabezado">
                     <h3>COLEGIO REMBRANDT</h3>
                     <h4>ESTUDIANTES MATRICULADOS</h4>
-                    <p>{{ $nombreSede }} · {{ $nombrePeriodo }}</p>
+
+                    <p>
+                        {{ \Carbon\Carbon::parse($matriculados['contexto']['fecha_desde'])->format('d/m/Y') }}
+                        al
+                        {{ \Carbon\Carbon::parse($matriculados['contexto']['fecha_hasta'])->format('d/m/Y') }}
+                        · {{ $nombreSede }} · {{ $nombrePeriodo }}
+                    </p>
                 </div>
 
                 {{-- INDICADORES --}}
@@ -1204,7 +1247,7 @@
                                 <tr>
                                     <td colspan="7" class="reportes-center">
                                         No se encontraron estudiantes matriculados
-                                        para la sede y el periodo seleccionados.
+                                        para los parámetros seleccionados.
                                     </td>
                                 </tr>
                             @endforelse

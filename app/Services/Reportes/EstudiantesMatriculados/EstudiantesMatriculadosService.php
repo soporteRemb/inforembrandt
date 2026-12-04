@@ -9,11 +9,19 @@ class EstudiantesMatriculadosService
 {
     public function generar(
         int $sedeId,
-        int $periodoLectivoId
+        int $periodoLectivoId,
+        string $fechaDesde,
+        string $fechaHasta
     ): array {
         $estudiantes = Student::query()
             ->where('sede_id', $sedeId)
             ->where('periodo_lectivo_id', $periodoLectivoId)
+            ->where(function ($query) use ($fechaDesde, $fechaHasta) {
+                $query->where(function ($rango) use ($fechaDesde, $fechaHasta) {
+                    $rango->whereDate('fecha_matricula', '>=', $fechaDesde)
+                        ->whereDate('fecha_matricula', '<=', $fechaHasta);
+                })->orWhereNull('fecha_matricula');
+            })
             ->whereHas('archivosDocumentos', function ($query) {
                 $query->where(
                     'tipo_documento',
@@ -137,6 +145,8 @@ class EstudiantesMatriculadosService
             'contexto' => [
                 'sede_id' => $sedeId,
                 'periodo_lectivo_id' => $periodoLectivoId,
+                'fecha_desde' => $fechaDesde,
+                'fecha_hasta' => $fechaHasta,
             ],
 
             'registros' => $registros->all(),
