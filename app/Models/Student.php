@@ -55,6 +55,7 @@ class Student extends Model
     protected $casts = [
         'documentos_fisicos' => 'array',
         'fecha_nacimiento'   => 'date',
+        'campos_protegidos' => 'array',
     ];
 
     // ── Apellidos virtuales (combina primer + segundo apellido) ──────────────

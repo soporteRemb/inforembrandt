@@ -8,15 +8,33 @@ use Filament\Resources\Pages\CreateRecord;
 class CreateUser extends CreateRecord
 {
     protected static string $resource = UserResource::class;
+    protected ?bool $hasDatabaseTransactions = true;
 
    
     protected function beforeCreate(): void
     {
-        $tipoUsuario = UserResource::tipoUsuarioDesdeRoles(
+        $rolesSeleccionados = collect(
             $this->data['roles'] ?? []
-        );
+        )
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
 
-        if ($tipoUsuario !== 'temporal') {
+        $requiereFormulario = \Spatie\Permission\Models\Role::query()
+            ->whereIn('id', $rolesSeleccionados)
+            ->where(function ($query) {
+                $query->where('name', 'temporal')
+                    ->orWhereHas('permissions', function ($query) {
+                        $query->where(
+                            'name',
+                            'diligenciar_formulario_pre_matricula'
+                        );
+                    });
+            })
+            ->exists();
+
+        if (! $requiereFormulario) {
             return;
         }
 
@@ -29,7 +47,7 @@ class CreateUser extends CreateRecord
         if ($sedeIds->count() !== 1) {
             throw \Illuminate\Validation\ValidationException::withMessages([
                 'data.sedes' =>
-                    'El usuario temporal debe tener exactamente una sede asignada.',
+                    'El usuario con formulario de pre-matrícula debe tener exactamente una sede asignada.',
             ]);
         }
 
@@ -88,7 +106,12 @@ class CreateUser extends CreateRecord
             ])->saveQuietly();
         }
 
-        if ($tipoUsuario !== 'temporal') {
+        if (
+            ! $this->record->hasRole('temporal')
+            && ! $this->record->hasPermissionTo(
+                'diligenciar_formulario_pre_matricula'
+            )
+        ) {
             return;
         }
 
@@ -101,7 +124,7 @@ class CreateUser extends CreateRecord
         if ($sedeIds->count() !== 1) {
             throw \Illuminate\Validation\ValidationException::withMessages([
                 'data.sedes' =>
-                    'El usuario temporal debe tener exactamente una sede asignada.',
+                    'El usuario con formulario de pre-matrícula debe tener exactamente una sede asignada.',
             ]);
         }
 
@@ -124,7 +147,7 @@ class CreateUser extends CreateRecord
 
         if (! $administrador) {
             throw new \RuntimeException(
-                'No se pudo identificar al usuario que creó el acceso temporal.'
+                'No se pudo identificar al usuario que creó el acceso al formulario.'
             );
         }
 

@@ -11,10 +11,37 @@ class PreMatriculaValidacionService
         User $usuario,
         PreMatricula $preMatricula
     ): bool {
-        return $usuario->is_active
-            && $usuario->id === $preMatricula->user_id
-            && $preMatricula->estaPendiente()
-            && ! $preMatricula->plazoVencido();
+        // Verificar el permiso configurado desde Roles y Permisos.
+        if (! $usuario->can('diligenciar_formulario_pre_matricula')) {
+            return false;
+        }
+
+        // Verificar que la cuenta esté activa.
+        if (! $usuario->is_active) {
+            return false;
+        }
+
+        // Verificar que el formulario pertenezca al usuario.
+        if ((int) $usuario->id !== (int) $preMatricula->user_id) {
+            return false;
+        }
+
+        // Verificar la vigencia de la cuenta.
+        if (
+            $usuario->expires_at
+            && now()->greaterThan($usuario->expires_at)
+        ) {
+            return false;
+        }
+
+        // Conservar el procedimiento anterior para usuarios temporales.
+        if ($usuario->hasRole('temporal')) {
+            return $preMatricula->estaPendiente()
+                && ! $preMatricula->plazoVencido();
+        }
+
+        // Nuevo procedimiento para cualquier usuario autorizado.
+        return true;
     }
 
     public function tieneResponsableCompleto(array $datos): bool

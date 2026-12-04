@@ -63,7 +63,6 @@ class PermissionsSeeder extends Seeder
             ],
 
             'Pre-matrículas' => [
-                'diligenciar_formulario_pre_matricula',
                 'ver_pre_matriculas',
                 'editar_pre_matriculas',
                 'exportar_pre_matriculas',
@@ -129,7 +128,9 @@ class PermissionsSeeder extends Seeder
                 'ver_importacion_datos',
             ],
 
-            'Boletines Acudientes' => [
+            'Portal del Acudiente' => [
+                'ver_pagos_acudientes',
+                'diligenciar_formulario_pre_matricula',
                 'ver_boletines_acudientes',
             ],
 

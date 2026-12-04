@@ -33,18 +33,27 @@ class PreMatriculaFormularioService
         User $usuario,
         PreMatricula $preMatricula
     ): void {
-        if ($preMatricula->estaCompletada()) {
-            throw ValidationException::withMessages([
-                'formulario' => 'Su formulario ya fue enviado. Si requiere cambios, comuníquese con la institución educativa.',
-            ]);
+
+        // Conservar las restricciones del procedimiento temporal.
+        if ($usuario->hasRole('temporal')) {
+
+            if ($preMatricula->estaCompletada()) {
+                throw ValidationException::withMessages([
+                    'formulario' => 'Su formulario ya fue enviado. Si requiere cambios, comuníquese con la institución educativa.',
+                ]);
+            }
+
+            if (
+                $preMatricula->estaVencida()
+                || $preMatricula->plazoVencido()
+            ) {
+                throw ValidationException::withMessages([
+                    'formulario' => 'El tiempo para diligenciar el formulario ha finalizado. Comuníquese con la institución educativa.',
+                ]);
+            }
         }
 
-        if ($preMatricula->estaVencida() || $preMatricula->plazoVencido()) {
-            throw ValidationException::withMessages([
-                'formulario' => 'El tiempo para diligenciar el formulario ha finalizado. Comuníquese con la institución educativa.',
-            ]);
-        }
-
+        // Validación centralizada para todos los usuarios.
         if (! $this->validacionService->puedeDiligenciar(
             $usuario,
             $preMatricula

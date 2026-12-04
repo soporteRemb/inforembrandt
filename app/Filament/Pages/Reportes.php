@@ -8,12 +8,16 @@ use App\Services\Reportes\CatalogoReportes;
 use App\Traits\HasPagePermissions;
 use Filament\Pages\Page;
 use App\Filament\Pages\Reportes\Concerns\HasResumenIngresos;
+use App\Filament\Pages\Reportes\Concerns\HasHistorialBancario;
+use App\Filament\Pages\Reportes\Concerns\HasEstudiantesMatriculados;
 use Livewire\Attributes\Locked;
 
 class Reportes extends Page
 {
     use HasPagePermissions;
     use HasResumenIngresos;
+    use HasHistorialBancario;
+    use HasEstudiantesMatriculados;
 
     protected static ?string $viewPermission = 'ver_reportes';
 
@@ -65,6 +69,8 @@ class Reportes extends Page
     public function updatedReporteSeleccionado(): void
     {
         $this->limpiarResumenIngresos();
+        $this->limpiarHistorialBancario();
+        $this->limpiarEstudiantesMatriculados();
     }
     /*
     |--------------------------------------------------------------------------

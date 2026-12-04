@@ -16,7 +16,12 @@ class PreMatriculaDocumentoController extends Controller
         $usuario = auth()->user();
 
         abort_unless(
-            $usuario,
+            $usuario
+            && $usuario->is_active
+            && (
+                ! $usuario->expires_at
+                || ! now()->greaterThan($usuario->expires_at)
+            ),
             403
         );
 
@@ -38,33 +43,28 @@ class PreMatriculaDocumentoController extends Controller
         |
         */
 
-        if ($usuario->hasRole('temporal')) {
+        // Permisos configurados desde Roles y Permisos.
+        $puedeAdministrar = $usuario->can('ver_pre_matriculas');
 
+        $puedeVerFormulario = $usuario->can(
+            'diligenciar_formulario_pre_matricula'
+        );
+
+        $esPropietario = (int) $preMatricula->user_id
+            === (int) $usuario->id;
+
+        // Conservar la restricción del procedimiento temporal.
+        if ($usuario->hasRole('temporal')) {
             abort_unless(
-                (int) $preMatricula->user_id
-                    === (int) $usuario->id,
+                $puedeVerFormulario && $esPropietario,
                 403
             );
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Usuarios administrativos
-        |--------------------------------------------------------------------------
-        |
-        | Por ahora permitimos únicamente los roles administrativos que
-        | trabajan actualmente con el módulo.
-        |
-        */
-
-        elseif (
-            ! $usuario->hasAnyRole([
-                'superadmin',
-                'admin',
-            ])
-            && ! $usuario->can('ver_pre_matriculas')
-        ) {
-            abort(403);
+        } else {
+            abort_unless(
+                $puedeAdministrar
+                || ($puedeVerFormulario && $esPropietario),
+                403
+            );
         }
 
         /*

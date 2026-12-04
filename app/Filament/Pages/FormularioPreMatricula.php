@@ -7,6 +7,7 @@ use Filament\Pages\Page;
 
 use App\Services\PreMatriculas\PreMatriculaFormularioService;
 use App\Services\PreMatriculas\PreMatriculaDocumentoService;
+use App\Services\PreMatriculas\PreMatriculaValidacionService;
 
 use App\Models\PreMatricula;
 
@@ -21,6 +22,10 @@ class FormularioPreMatricula extends Page
     use WithFileUploads;
 
     protected static ?string $navigationIcon = 'heroicon-o-document-text';
+
+    protected static ?string $navigationGroup = 'Portal del Acudiente';
+
+    protected static ?int $navigationSort = 0;
 
     protected static ?string $navigationLabel = 'Formulario';
 
@@ -51,7 +56,10 @@ class FormularioPreMatricula extends Page
     | manualmente para revisar la interfaz.
     |
     */
-    protected static bool $shouldRegisterNavigation = false;
+    public static function shouldRegisterNavigation(): bool
+    {
+        return static::canAccess();
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -237,15 +245,23 @@ class FormularioPreMatricula extends Page
     {
         $this->documentosCargados = [];
 
-        if (! $this->preMatriculaId) {
+        $usuario = auth()->user();
+
+        if (! $usuario || ! $this->preMatriculaId) {
             return;
         }
 
-        $preMatricula = PreMatricula::find(
-            $this->preMatriculaId
-        );
+        $preMatricula = PreMatricula::query()
+            ->whereKey($this->preMatriculaId)
+            ->where('user_id', $usuario->id)
+            ->first();
 
         if (! $preMatricula) {
+            return;
+        }
+
+        if (! app(PreMatriculaValidacionService::class)
+            ->puedeDiligenciar($usuario, $preMatricula)) {
             return;
         }
 
@@ -370,7 +386,11 @@ class FormularioPreMatricula extends Page
 
         $usuario = auth()->user();
 
-        if (! $usuario || ! $this->preMatriculaId) {
+        if (
+            ! $usuario
+            || ! $usuario->can('diligenciar_formulario_pre_matricula')
+            || ! $this->preMatriculaId
+        ) {
             return;
         }
 
@@ -388,6 +408,17 @@ class FormularioPreMatricula extends Page
             $this->addError(
                 'archivoDocumento',
                 'No se encontró la pre-matrícula asociada a esta cuenta.'
+            );
+
+            return;
+        }
+
+        if (! app(PreMatriculaValidacionService::class)
+            ->puedeDiligenciar($usuario, $preMatricula)
+        ) {
+            $this->addError(
+                'archivoDocumento',
+                'El formulario no permite modificar documentos.'
             );
 
             return;
@@ -444,7 +475,7 @@ class FormularioPreMatricula extends Page
 
         if (
             ! $usuario
-            || ! $usuario->hasRole('temporal')
+            || ! $usuario->can('diligenciar_formulario_pre_matricula')
             || ! $this->preMatriculaId
         ) {
             return;
@@ -459,10 +490,13 @@ class FormularioPreMatricula extends Page
         $preMatricula = PreMatricula::query()
             ->whereKey($this->preMatriculaId)
             ->where('user_id', $usuario->id)
-            ->where('estado', 'pendiente')
             ->first();
 
-        if (! $preMatricula) {
+        if (
+            ! $preMatricula
+            || ! app(PreMatriculaValidacionService::class)
+                ->puedeDiligenciar($usuario, $preMatricula)
+        ) {
             Notification::make()
                 ->title('Acción no permitida')
                 ->body(
@@ -672,7 +706,10 @@ class FormularioPreMatricula extends Page
     {
         $usuario = auth()->user();
 
-        if (! $usuario) {
+        if (
+            ! $usuario
+            || ! $usuario->can('diligenciar_formulario_pre_matricula')
+        ) {
             $this->mostrarModalConfirmacion = false;
 
             return null;
@@ -683,19 +720,6 @@ class FormularioPreMatricula extends Page
         | Evitar guardado desde la vista administrativa
         |--------------------------------------------------------------------------
         */
-        if ($usuario->hasAnyRole(['superadmin', 'admin'])) {
-            $this->mostrarModalConfirmacion = false;
-
-            Notification::make()
-                ->title('Vista administrativa')
-                ->body(
-                    'Esta vista permite revisar el diseño, pero no enviar formularios.'
-                )
-                ->warning()
-                ->send();
-
-            return null;
-        }
 
         if (! $this->preMatriculaId) {
             $this->mostrarModalConfirmacion = false;
@@ -767,6 +791,20 @@ class FormularioPreMatricula extends Page
             $usuario
         );
 
+        // Mantener abierta la sesión del acudiente.
+        if (! $usuario->hasRole('temporal')) {
+            $this->mostrarModalConfirmacion = false;
+
+            Notification::make()
+                ->title('Formulario guardado correctamente')
+                ->body(
+                    'Puede actualizar la información de su formulario cuando lo necesite.'
+                )
+                ->success()
+                ->send();
+
+            return null;
+        }
         /*
         |--------------------------------------------------------------------------
         | Cerrar sesión
@@ -809,24 +847,9 @@ class FormularioPreMatricula extends Page
 
     public static function canAccess(): bool
     {
-        $usuario = auth()->user();
-
-        if (! $usuario) {
-            return false;
-        }
-
-        /*
-        | Durante el diseño:
-        | - superadmin y admin pueden revisar la pantalla;
-        | - temporal podrá utilizarla.
-        |
-        | Después restringiremos definitivamente cada flujo.
-        */
-        return $usuario->hasAnyRole([
-            'superadmin',
-            'admin',
-            'temporal',
-        ]);
+        return auth()->user()?->can(
+            'diligenciar_formulario_pre_matricula'
+        ) ?? false;
     }
 
     public function mount(
@@ -849,18 +872,6 @@ class FormularioPreMatricula extends Page
             return;
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | Vista administrativa
-        |--------------------------------------------------------------------------
-        |
-        | Admin y superadmin pueden continuar entrando únicamente para revisar
-        | el diseño. No se les asigna un formulario para guardar.
-        |
-        */
-        if ($usuario->hasAnyRole(['superadmin', 'admin'])) {
-            return;
-        }
 
         /*
         |--------------------------------------------------------------------------
@@ -871,7 +882,7 @@ class FormularioPreMatricula extends Page
         | Una vez aceptado, no vuelve a aparecer durante la misma sesión.
         |
         */
-        if ($usuario->hasRole('temporal')) {
+        if ($usuario->can('diligenciar_formulario_pre_matricula')) {
             $claveSesion =
                 'prematricula_documentos_aviso_' . $usuario->id;
 
@@ -890,10 +901,9 @@ class FormularioPreMatricula extends Page
             ->obtenerFormularioUsuario($usuario);
 
         if (! $preMatricula) {
-            throw ValidationException::withMessages([
-                'formulario' =>
-                    'No se encontró un formulario habilitado para esta cuenta.',
-            ]);
+            $this->mostrarModalDocumentosInicial = false;
+
+            return;
         }
 
         $formularioService->verificarDisponibilidad(
@@ -920,7 +930,10 @@ class FormularioPreMatricula extends Page
     {
         $usuario = auth()->user();
 
-        if (! $usuario || ! $usuario->hasRole('temporal')) {
+        if (
+            ! $usuario
+            || ! $usuario->can('diligenciar_formulario_pre_matricula')
+        ) {
             $this->mostrarModalDocumentosInicial = false;
 
             return;

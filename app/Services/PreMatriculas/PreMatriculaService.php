@@ -142,32 +142,65 @@ class PreMatriculaService
             $datos,
             $usuarioTemporal
         ): PreMatricula {
+
+            // Conservar el procedimiento anterior únicamente
+            // para los usuarios con rol temporal.
+            $esFlujoPermanente = ! $usuarioTemporal->hasRole('temporal');
+
+            $esActualizacion = $esFlujoPermanente
+                && $preMatricula->estaCompletada();
+
+            $fechaEnvio = $esFlujoPermanente
+                ? ($preMatricula->fecha_envio ?? now())
+                : now();
+
             $preMatricula->fill($datos);
+
+            $camposModificados = [];
+
+            if ($esActualizacion) {
+                foreach ($preMatricula->getDirty() as $campo => $valorNuevo) {
+                    $camposModificados[$campo] = [
+                        'anterior' => $preMatricula->getRawOriginal($campo),
+                        'nuevo' => $valorNuevo,
+                    ];
+                }
+            }
 
             $preMatricula->forceFill([
                 'estado' => 'completado',
-                'fecha_envio' => now(),
+                'fecha_envio' => $fechaEnvio,
                 'actualizado_por' => $usuarioTemporal->id,
             ])->save();
 
-            /*
-            |--------------------------------------------------------------------------
-            | Desactivar la cuenta temporal
-            |--------------------------------------------------------------------------
-            |
-            | Después del envío, el usuario ya no podrá ingresar nuevamente.
-            |
-            */
-            $usuarioTemporal->forceFill([
-                'is_active' => false,
-            ])->save();
+            // Conservar la desactivación únicamente
+            // para el procedimiento temporal anterior.
+            if (! $esFlujoPermanente) {
+                $usuarioTemporal->forceFill([
+                    'is_active' => false,
+                ])->save();
+            }
 
-            $this->historialService->registrarEvento(
-                $preMatricula,
-                'envio',
-                'Formulario enviado por el usuario temporal.',
-                $usuarioTemporal
-            );
+            if ($esActualizacion) {
+                foreach ($camposModificados as $campo => $valores) {
+                    $this->historialService->registrarCambio(
+                        $preMatricula,
+                        $campo,
+                        $valores['anterior'],
+                        $valores['nuevo'],
+                        $usuarioTemporal
+                    );
+                }
+            } else {
+                $this->historialService->registrarEvento(
+                    $preMatricula,
+                    'envio',
+                    $esFlujoPermanente
+                        ? 'Formulario enviado por el usuario.'
+                        : 'Formulario enviado por el usuario temporal.',
+                    $usuarioTemporal
+                );
+            }
 
             return $preMatricula->fresh();
         });
@@ -176,6 +209,14 @@ class PreMatriculaService
     public function marcarComoVencida(
         PreMatricula $preMatricula
     ): PreMatricula {
+
+        if (
+            $preMatricula->usuario
+            && ! $preMatricula->usuario->hasRole('temporal')
+        ) {
+            return $preMatricula;
+        }
+
         if (! $preMatricula->estaPendiente()) {
             return $preMatricula;
         }

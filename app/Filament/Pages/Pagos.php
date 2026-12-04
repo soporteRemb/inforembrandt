@@ -17,6 +17,7 @@ use App\Services\Financiero\Pagos\ActualizarEstadoAcuerdoPagoService;
 use App\Services\Financiero\Pagos\ActualizarAcuerdoPagoService;
 use App\Services\Financiero\Pagos\BuscarReciboGlobalService;
 use App\Services\Financiero\Pagos\ExportarArchivoPlanoBancarioService;
+use App\Services\Financiero\Pagos\HistorialOperacionesBancariasService;
 use App\Services\Financiero\Pagos\Bancos\LeerArchivoBancoService;
 use App\Services\Financiero\Pagos\Bancos\ImportarPagosBancoService;
 use App\Services\Financiero\Pagos\Bancos\IdentificarEstudianteBancoService;
@@ -598,6 +599,23 @@ class Pagos extends Page
                 periodoLectivoId: $contexto['periodo_lectivo_id'],
             );
 
+            // Registrar únicamente importaciones con pagos procesados.
+            if ($resultado['procesados'] > 0) {
+                try {
+                    app(HistorialOperacionesBancariasService::class)
+                        ->registrarImportacion(
+                            sedeId: $contexto['sede_id'],
+                            periodoLectivoId: $contexto['periodo_lectivo_id'],
+                            usuario: auth()->user(),
+                            nombreArchivo: $this->archivoImportacionBancaria
+                                ->getClientOriginalName(),
+                            cantidadRegistros: (int) $resultado['procesados'],
+                        );
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            }
+
             $resultado['inconsistencias'] = array_merge(
                 $validacion['inconsistencias'],
                 $resultado['inconsistencias']
@@ -877,6 +895,20 @@ class Pagos extends Page
                     $resultado['validacion']['total_validos'];
 
                 return null;
+            }
+
+            // Registrar únicamente archivos bancarios generados.
+            try {
+                app(HistorialOperacionesBancariasService::class)
+                    ->registrarExportacion(
+                        sedeId: (int) $this->sede_id,
+                        periodoLectivoId: (int) $this->periodo_lectivo_id,
+                        usuario: auth()->user(),
+                        nombreArchivo: $resultado['nombre_archivo'],
+                        cantidadRegistros: (int) $resultado['total_registros'],
+                    );
+            } catch (Throwable $e) {
+                report($e);
             }
 
             $this->mostrarModalExportacionBancaria = false;

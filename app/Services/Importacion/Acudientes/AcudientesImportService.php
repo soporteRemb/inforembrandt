@@ -8,6 +8,7 @@ use App\Services\Estudiantes\IndependenciaAcudientesService;
 use App\Services\Importacion\BaseImportService;
 use App\Services\Importacion\Contracts\ImportadorInterface;
 use App\Services\Importacion\DTO\ResultadoImportacion;
+use App\Services\Estudiantes\ProteccionCamposService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -600,12 +601,26 @@ class AcudientesImportService extends BaseImportService implements ImportadorInt
                     |--------------------------------------------------------------------------
                     */
 
-                    $guardian->fill(array_merge($datosGuardian, [
+                    $datosGuardar = array_merge($datosGuardian, [
                         'student_id' => $student->id,
                         'tipo' => $tipo,
                         'documento' => $documento,
                         'estado' => 'activo',
-                    ]));
+                    ]);
+
+                    if ($guardian->exists) {
+                        if ($cambioIdentidad) {
+                            $guardian->campos_protegidos = null;
+                        } else {
+                            $datosGuardar = app(ProteccionCamposService::class)
+                                ->filtrarDatosImportacion(
+                                    $guardian,
+                                    $datosGuardar
+                                );
+                        }
+                    }
+
+                    $guardian->fill($datosGuardar);
 
                     $guardian->save();
 

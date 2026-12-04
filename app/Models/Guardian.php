@@ -20,6 +20,9 @@ class Guardian extends Model
         'estado',
         'user_id',
     ];
+    protected $casts = [
+        'campos_protegidos' => 'array',
+    ];
 
     public function student()
     {

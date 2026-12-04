@@ -101,16 +101,12 @@ class ZonaPagos extends Page
 
     public static function canAccess(): bool
     {
-        $usuario = auth()->user();
+        return auth()->user()?->can('ver_pagos_acudientes') ?? false;
+    }
 
-        if (! $usuario) {
-            return false;
-        }
-
-        return $usuario->hasAnyRole([
-            'Acudiente',
-            'acudiente',
-        ]);
+    public static function shouldRegisterNavigation(): bool
+    {
+        return static::canAccess();
     }
 
     /*

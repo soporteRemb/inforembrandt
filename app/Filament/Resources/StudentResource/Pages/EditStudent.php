@@ -6,6 +6,7 @@ namespace App\Filament\Resources\StudentResource\Pages;
 use App\Models\Guardian;
 use App\Services\Estudiantes\IndependenciaAcudientesService;
 use App\Services\Estudiantes\EliminarEstudianteService;
+use App\Services\Estudiantes\ProteccionCamposService;
 
 
 use Filament\Actions;
@@ -14,6 +15,7 @@ use App\Filament\Resources\StudentResource;
 
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\Model;
 
 class EditStudent extends EditRecord
 {
@@ -78,6 +80,19 @@ class EditStudent extends EditRecord
         return $data;
     }
 
+    protected function handleRecordUpdate(
+        Model $record,
+        array $data
+    ): Model {
+        $record->fill($data);
+
+        app(ProteccionCamposService::class)
+            ->registrarCambiosManuales($record);
+
+        $record->save();
+
+        return $record;
+    }
 
     protected function afterSave(): void
     {
@@ -209,6 +224,9 @@ class EditStudent extends EditRecord
                 'tipo' => $tipo,
                 'estado' => 'activo',
             ]));
+
+            app(ProteccionCamposService::class)
+                ->registrarCambiosManuales($guardian);
 
             $guardian->save();
 

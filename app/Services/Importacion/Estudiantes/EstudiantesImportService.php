@@ -11,6 +11,7 @@ use App\Services\DocumentosEstudiante\IncorporarDocumentosPreMatriculaService;
 use App\Services\Importacion\BaseImportService;
 use App\Services\Importacion\Contracts\ImportadorInterface;
 use App\Services\Importacion\DTO\ResultadoImportacion;
+use App\Services\Estudiantes\ProteccionCamposService;
 use Illuminate\Support\Facades\DB;
 
 class EstudiantesImportService extends BaseImportService implements ImportadorInterface
@@ -648,6 +649,12 @@ class EstudiantesImportService extends BaseImportService implements ImportadorIn
 
                 if ($studentExistente) {
 
+                    $datosStudent = app(ProteccionCamposService::class)
+                        ->filtrarDatosImportacion(
+                            $studentExistente,
+                            $datosStudent
+                        );
+
                     $studentExistente->fill(
                         $datosStudent
                     );
@@ -702,7 +709,11 @@ class EstudiantesImportService extends BaseImportService implements ImportadorIn
                 |
                 */
 
-                if ($course) {
+                if (
+                    $course
+                    && $student->course_id
+                    && $student->fecha_matricula !== null
+                ) {
                     Matricula::updateOrCreate(
                         [
                             'student_id' => $student->id,
@@ -710,8 +721,11 @@ class EstudiantesImportService extends BaseImportService implements ImportadorIn
                         ],
                         [
                             'sede_id' => $sedeId,
-                            'course_id' => $course->id,
-                            'fecha_matricula' => now()->toDateString(),
+                            'course_id' => $student->course_id,
+                            'fecha_matricula' => app(ProteccionCamposService::class)
+                                ->estaProtegido($student, 'fecha_matricula')
+                                    ? $student->fecha_matricula
+                                    : now()->toDateString(),
                             'estado' => 'activa',
                             'tipo_matricula' => 'nueva',
                             'observaciones' =>

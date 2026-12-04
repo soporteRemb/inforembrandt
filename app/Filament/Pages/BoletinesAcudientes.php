@@ -52,17 +52,14 @@ class BoletinesAcudientes extends Page
 
     public static function canAccess(): bool
     {
-        $usuario = auth()->user();
+        return auth()->user()?->can(
+            'ver_boletines_acudientes'
+        ) ?? false;
+    }
 
-        if (! $usuario) {
-            return false;
-        }
-
-        return $usuario->hasAnyRole([
-            'Acudiente',
-            'acudiente',
-        ])
-            && $usuario->can('ver_boletines_acudientes');
+    public static function shouldRegisterNavigation(): bool
+    {
+        return static::canAccess();
     }
 
     public function mount(): void

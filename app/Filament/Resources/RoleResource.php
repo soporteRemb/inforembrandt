@@ -353,7 +353,7 @@ class RoleResource extends Resource
     private static function etiqueta(string $name): string
     {
         $etiquetasEspeciales = [
-            'diligenciar_formulario_pre_matricula' => 'Diligenciar formulario',
+            'diligenciar_formulario_pre_matricula' => 'Ver Formularios Pre-matrícula',
             'ver_pre_matriculas' => 'Ver pre-matrículas',
             'editar_pre_matriculas' => 'Editar pre-matrículas',
             'exportar_pre_matriculas' => 'Exportar pre-matrículas',
@@ -395,6 +395,7 @@ class RoleResource extends Resource
             'otros_parametros'           => 'Otros Parámetros',
             'importacion_datos'          => 'Importación de Datos',
 
+            'pagos_acudientes'     => 'Pagos Acudientes',
             'boletines_acudientes' => 'Boletines Acudientes',
 
         ];

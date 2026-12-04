@@ -20,7 +20,30 @@ class EditUser extends EditRecord
             $this->data['roles'] ?? []
         );
 
-        if ($tipoUsuario !== 'temporal') {
+        $this->reactivacionTemporalSolicitada = false;
+
+        $rolesSeleccionados = collect(
+            $this->data['roles'] ?? []
+        )
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $requiereFormulario = \Spatie\Permission\Models\Role::query()
+            ->whereIn('id', $rolesSeleccionados)
+            ->where(function ($query) {
+                $query->where('name', 'temporal')
+                    ->orWhereHas('permissions', function ($query) {
+                        $query->where(
+                            'name',
+                            'diligenciar_formulario_pre_matricula'
+                        );
+                    });
+            })
+            ->exists();
+
+        if (! $requiereFormulario) {
             return;
         }
 
@@ -38,7 +61,7 @@ class EditUser extends EditRecord
         if ($sedeIds->count() !== 1) {
             throw \Illuminate\Validation\ValidationException::withMessages([
                 'data.sedes' =>
-                    'El usuario temporal debe tener exactamente una sede asignada.',
+                    'El usuario con formulario de pre-matrícula debe tener exactamente una sede asignada.',
             ]);
         }
 
@@ -71,7 +94,7 @@ class EditUser extends EditRecord
             ]);
         }
 
-        if (! $seEstaActivando) {
+        if ($tipoUsuario !== 'temporal' || ! $seEstaActivando) {
             return;
         }
 
@@ -147,7 +170,12 @@ class EditUser extends EditRecord
             ])->saveQuietly();
         }
 
-        if ($tipoUsuario !== 'temporal') {
+        if (
+            ! $this->record->hasRole('temporal')
+            && ! $this->record->hasPermissionTo(
+                'diligenciar_formulario_pre_matricula'
+            )
+        ) {
             return;
         }
 
@@ -186,6 +214,12 @@ class EditUser extends EditRecord
                     'data.sedes' =>
                         'Este usuario ya tiene una pre-matrícula asociada a otra sede.',
                 ]);
+            }
+
+            // Los usuarios permanentes conservan su formulario,
+            // independientemente de su estado o fecha límite.
+            if (! $this->record->hasRole('temporal')) {
+                return;
             }
 
             $administrador = auth()->user();

@@ -1,5 +1,29 @@
 <x-filament-panels::page>
 
+    @if(!$preMatriculaId)
+
+        <x-filament::section>
+            <div class="flex flex-col items-center gap-4 py-10 text-center">
+
+                <x-heroicon-o-document-text
+                    class="h-12 w-12 text-gray-400"
+                />
+
+                <h2 class="text-xl font-semibold">
+                    Formulario no disponible
+                </h2>
+
+                <p class="text-sm text-gray-500 dark:text-gray-400">
+                    Actualmente no tiene un formulario de pre-matrícula
+                    asociado a su cuenta.
+                    Por favor, comuníquese con la administración del colegio.
+                </p>
+
+            </div>
+        </x-filament::section>
+
+    @else
+
     @php
         $esUsuarioTemporal = auth()->user()?->hasRole('temporal') ?? false;
     @endphp
@@ -3474,15 +3498,27 @@
                             </p>
 
                             <div class="prematricula-modal-warning">
-                                <p>
-                                    Una vez enviado el formulario, no podrá modificar la información
-                                    desde este portal.
-                                </p>
+                                @if(!$esUsuarioTemporal)
+                                    <p>
+                                        La información registrada será guardada y estará
+                                        disponible para su revisión por el Colegio Rembrandt.
+                                    </p>
 
-                                <p>
-                                    Si posteriormente requiere alguna corrección, comuníquese con el
-                                    Colegio Rembrandt.
-                                </p>
+                                    <p>
+                                        Podrá regresar a este formulario para actualizar
+                                        sus datos y documentos cuando lo necesite.
+                                    </p>
+                                @else
+                                    <p>
+                                        Una vez enviado el formulario, no podrá modificar la información
+                                        desde este portal.
+                                    </p>
+
+                                    <p>
+                                        Si posteriormente requiere alguna corrección, comuníquese con el
+                                        Colegio Rembrandt.
+                                    </p>
+                                @endif
                             </div>
                             <div class="prematricula-modal-process">
                                 <p>
@@ -3506,7 +3542,11 @@
                                 class="prematricula-modal-button prematricula-modal-confirm"
                                 wire:click="confirmarEnvio"
                             >
-                                Sí, enviar formulario y cerrar sesión
+                                @if(!$esUsuarioTemporal)
+                                    Sí, guardar y enviar formulario
+                                @else
+                                    Sí, enviar formulario y cerrar sesión
+                                @endif
                             </button>
                         </footer>
                     </section>
@@ -3517,5 +3557,5 @@
 
 
 
-
+@endif
 </x-filament-panels::page>

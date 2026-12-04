@@ -8,6 +8,8 @@ class CatalogoReportes
     {
         $reportes = [
             'resumen_ingresos' => 'Resumen de ingresos',
+            'historial_bancario' => 'Historial de operaciones bancarias',
+            'estudiantes_matriculados' => 'Estudiantes matriculados',
         ];
 
         asort($reportes, SORT_NATURAL | SORT_FLAG_CASE);

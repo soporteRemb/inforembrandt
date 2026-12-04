@@ -617,7 +617,105 @@
                             <span wire:loading wire:target="generarResumenIngresos">Generando...</span>
                         </button>
                     </div>
+                                @endif
+
+                {{-- FILTROS: HISTORIAL DE OPERACIONES BANCARIAS --}}
+                @if ($reporteSeleccionado === 'historial_bancario')
+                    <div class="reportes-filtros">
+                        <div class="reportes-field">
+                            <label class="reportes-label" for="historial-bancario-desde">
+                                Fecha desde <span class="reportes-required">*</span>
+                            </label>
+
+                            <input
+                                id="historial-bancario-desde"
+                                class="reportes-input"
+                                type="date"
+                                wire:model.live="fechaDesdeHistorialBancario"
+                            >
+
+                            @error('fechaDesdeHistorialBancario')
+                                <p class="reportes-error">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        <div class="reportes-field">
+                            <label class="reportes-label" for="historial-bancario-hasta">
+                                Fecha hasta <span class="reportes-required">*</span>
+                            </label>
+
+                            <input
+                                id="historial-bancario-hasta"
+                                class="reportes-input"
+                                type="date"
+                                wire:model.live="fechaHastaHistorialBancario"
+                            >
+
+                            @error('fechaHastaHistorialBancario')
+                                <p class="reportes-error">{{ $message }}</p>
+                            @enderror
+                        </div>
+                    </div>
+
+                    <div class="reportes-actions">
+                        <button
+                            type="button"
+                            class="reportes-btn reportes-btn-primary"
+                            wire:click="generarHistorialBancario"
+                            wire:loading.attr="disabled"
+                            wire:target="generarHistorialBancario"
+                            @disabled(!$sede_id || !$periodo_lectivo_id)
+                        >
+                            <x-heroicon-o-eye />
+
+                            <span
+                                wire:loading.remove
+                                wire:target="generarHistorialBancario"
+                            >
+                                Generar vista previa
+                            </span>
+
+                            <span
+                                wire:loading
+                                wire:target="generarHistorialBancario"
+                            >
+                                Generando...
+                            </span>
+                        </button>
+                    </div>
                 @endif
+
+
+        {{-- CONFIGURACIÓN: ESTUDIANTES MATRICULADOS --}}
+        @if ($reporteSeleccionado === 'estudiantes_matriculados')
+            <div class="reportes-actions">
+                <button
+                    type="button"
+                    class="reportes-btn reportes-btn-primary"
+                    wire:click="generarEstudiantesMatriculados"
+                    wire:loading.attr="disabled"
+                    wire:target="generarEstudiantesMatriculados"
+                    @disabled(!$sede_id || !$periodo_lectivo_id)
+                >
+                    <x-heroicon-o-eye />
+
+                    <span
+                        wire:loading.remove
+                        wire:target="generarEstudiantesMatriculados"
+                    >
+                        Generar vista previa
+                    </span>
+
+                    <span
+                        wire:loading
+                        wire:target="generarEstudiantesMatriculados"
+                    >
+                        Generando...
+                    </span>
+                </button>
+            </div>
+        @endif
+
             </div>
         </section>
 
@@ -821,6 +919,436 @@
                         </div>
                     @endif
                 </div>
+            </section>
+        @endif
+
+        {{-- VISTA PREVIA: HISTORIAL DE OPERACIONES BANCARIAS --}}
+        @if ($reporteSeleccionado === 'historial_bancario')
+            <section class="reportes-card">
+                <div class="reportes-panel-header">
+                    <h2 class="reportes-panel-title">
+                        Vista previa del reporte
+                    </h2>
+
+                    <button
+                        type="button"
+                        class="reportes-btn reportes-btn-excel"
+                        wire:click="exportarHistorialBancario"
+                        wire:loading.attr="disabled"
+                        wire:target="exportarHistorialBancario,generarHistorialBancario"
+                        @disabled($resultadoHistorialBancario === null)
+                        title="Exportar historial bancario a Excel"
+                    >
+                        <x-heroicon-o-arrow-down-tray
+                            wire:loading.remove
+                            wire:target="exportarHistorialBancario"
+                        />
+
+                        <x-filament::loading-indicator
+                            wire:loading
+                            wire:target="exportarHistorialBancario"
+                            class="h-5 w-5"
+                        />
+
+                        <span
+                            wire:loading.remove
+                            wire:target="exportarHistorialBancario"
+                        >
+                            Exportar a Excel
+                        </span>
+
+                        <span
+                            wire:loading
+                            wire:target="exportarHistorialBancario"
+                        >
+                            Exportando...
+                        </span>
+                    </button>
+                </div>
+
+                <div class="reportes-panel-body">
+                    @if ($resultadoHistorialBancario === null)
+                        <div class="reportes-placeholder">
+                            <x-heroicon-o-document-chart-bar />
+
+                            <p>
+                                Seleccione los parámetros y genere
+                                la vista previa del reporte.
+                            </p>
+                        </div>
+                    @else
+                        @php
+                            $contextoBancario = $resultadoHistorialBancario['contexto'];
+                            $registrosBancarios = $resultadoHistorialBancario['registros'];
+                        @endphp
+
+                        <div class="reportes-encabezado">
+                            <h3>COLEGIO REMBRANDT</h3>
+
+                            <h4>HISTORIAL DE OPERACIONES BANCARIAS</h4>
+
+                            <p>
+                                {{ \Carbon\Carbon::parse($contextoBancario['fecha_desde'])->format('d/m/Y') }}
+                                al
+                                {{ \Carbon\Carbon::parse($contextoBancario['fecha_hasta'])->format('d/m/Y') }}
+                                · {{ $nombreSede }} · {{ $nombrePeriodo }}
+                            </p>
+                        </div>
+
+                        <div class="reportes-indicadores">
+                            <div class="reportes-indicador">
+                                <span>Exportaciones realizadas</span>
+
+                                <strong>
+                                    {{ $resultadoHistorialBancario['total_exportaciones'] }}
+                                </strong>
+                            </div>
+
+                            <div class="reportes-indicador">
+                                <span>Importaciones realizadas</span>
+
+                                <strong>
+                                    {{ $resultadoHistorialBancario['total_importaciones'] }}
+                                </strong>
+                            </div>
+                        </div>
+
+                        <div
+                            class="reportes-table-wrap"
+                            tabindex="0"
+                            role="region"
+                            aria-label="Historial de operaciones bancarias"
+                        >
+                            <table class="reportes-table">
+                                <thead>
+                                    <tr>
+                                        <th>FECHA</th>
+                                        <th>HORA</th>
+                                        <th>USUARIO</th>
+                                        <th>OPERACIÓN</th>
+                                    </tr>
+                                </thead>
+
+                                <tbody>
+                                    @forelse ($registrosBancarios as $fila)
+                                        <tr>
+                                            <td>{{ $fila['fecha'] }}</td>
+                                            <td>{{ $fila['hora'] }}</td>
+                                            <td>{{ $fila['usuario'] }}</td>
+                                            <td>{{ $fila['operacion'] }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="4" class="reportes-center">
+                                                No se encontraron operaciones
+                                                bancarias para los parámetros
+                                                seleccionados.
+                                            </td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="reportes-total">
+                            <span>TOTAL OPERACIONES</span>
+
+                            <strong>
+                                {{ $resultadoHistorialBancario['cantidad_registros'] }}
+                            </strong>
+                        </div>
+                    @endif
+                </div>
+            </section>
+        @endif
+
+
+
+
+        {{-- TARJETA: VISTA PREVIA DE ESTUDIANTES MATRICULADOS --}}
+@if ($reporteSeleccionado === 'estudiantes_matriculados')
+    <section class="reportes-card">
+
+        <div class="reportes-panel-header">
+
+            <h2 class="reportes-panel-title">
+                Vista previa del reporte
+            </h2>
+
+            <button
+                type="button"
+                class="reportes-btn reportes-btn-excel"
+                wire:click="exportarEstudiantesMatriculados"
+                wire:loading.attr="disabled"
+                wire:target="exportarEstudiantesMatriculados,generarEstudiantesMatriculados"
+                @disabled($resultadoEstudiantesMatriculados === null)
+                title="Exportar estudiantes matriculados a Excel"
+            >
+                <x-heroicon-o-arrow-down-tray
+                    wire:loading.remove
+                    wire:target="exportarEstudiantesMatriculados"
+                />
+
+                <x-filament::loading-indicator
+                    wire:loading
+                    wire:target="exportarEstudiantesMatriculados"
+                    class="h-5 w-5"
+                />
+
+                <span
+                    wire:loading.remove
+                    wire:target="exportarEstudiantesMatriculados"
+                >
+                    Exportar a Excel
+                </span>
+
+                <span
+                    wire:loading
+                    wire:target="exportarEstudiantesMatriculados"
+                >
+                    Exportando...
+                </span>
+            </button>
+
+        </div>
+
+        <div class="reportes-panel-body">
+
+            @if ($resultadoEstudiantesMatriculados === null)
+
+                <div class="reportes-placeholder">
+                    <x-heroicon-o-document-chart-bar />
+
+                    <p>
+                        Genere la vista previa del reporte de estudiantes
+                        matriculados para la sede y el periodo seleccionados.
+                    </p>
+                </div>
+
+            @else
+
+                @php
+                    $matriculados = $resultadoEstudiantesMatriculados;
+                    $registros = $matriculados['registros'];
+                    $resumenCursos = $matriculados['resumen_cursos'];
+                    $totales = $matriculados['totales'];
+                @endphp
+
+                {{-- ENCABEZADO --}}
+                <div class="reportes-encabezado">
+                    <h3>COLEGIO REMBRANDT</h3>
+                    <h4>ESTUDIANTES MATRICULADOS</h4>
+                    <p>{{ $nombreSede }} · {{ $nombrePeriodo }}</p>
+                </div>
+
+                {{-- INDICADORES --}}
+                <div class="reportes-indicadores">
+
+                    <div class="reportes-indicador">
+                        <span>Estudiantes nuevos</span>
+                        <strong>{{ $totales['nuevos'] }}</strong>
+                    </div>
+
+                    <div class="reportes-indicador">
+                        <span>Estudiantes antiguos</span>
+                        <strong>{{ $totales['antiguos'] }}</strong>
+                    </div>
+
+                    <div class="reportes-indicador">
+                        <span>Transferidos</span>
+                        <strong>{{ $totales['transferidos'] }}</strong>
+                    </div>
+
+                    <div class="reportes-indicador reportes-indicador-verde">
+                        <span>Total matriculados</span>
+                        <strong class="reportes-verde">
+                            {{ $totales['total'] }}
+                        </strong>
+                    </div>
+
+                </div>
+
+                {{-- DETALLE DE ESTUDIANTES --}}
+                <div
+                    class="reportes-table-wrap"
+                    tabindex="0"
+                    role="region"
+                    aria-label="Detalle de estudiantes matriculados"
+                >
+                    <table class="reportes-table">
+
+                        <thead>
+                            <tr>
+                                <th>CÓDIGO</th>
+                                <th>DOCUMENTO</th>
+                                <th>ESTUDIANTE</th>
+                                <th>GRADO</th>
+                                <th>CURSO</th>
+                                <th>FECHA MATRÍCULA</th>
+                                <th>CONTROL</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            @forelse ($registros as $fila)
+                                <tr>
+                                    <td>{{ $fila['codigo'] }}</td>
+                                    <td>{{ $fila['documento'] }}</td>
+                                    <td>{{ $fila['estudiante'] }}</td>
+                                    <td>{{ $fila['grado'] }}</td>
+                                    <td>{{ $fila['curso'] }}</td>
+                                    <td>{{ $fila['fecha_matricula'] }}</td>
+                                    <td>{{ $fila['control'] }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="7" class="reportes-center">
+                                        No se encontraron estudiantes matriculados
+                                        para la sede y el periodo seleccionados.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+
+                    </table>
+                </div>
+
+                <div class="reportes-total">
+                    <span>TOTAL ESTUDIANTES MATRICULADOS</span>
+                    <strong>{{ $totales['total'] }}</strong>
+                </div>
+
+                {{-- RESUMEN POR GRADO Y CURSO --}}
+                <div class="reportes-resumenes">
+
+                    <details
+                        class="reportes-resumen"
+                        wire:key="resumen-estudiantes-matriculados"
+                        open
+                    >
+                        <summary>
+                            <span>Resumen por grado y curso</span>
+                            <x-heroicon-o-chevron-down />
+                        </summary>
+
+                        <div class="reportes-resumen-body">
+
+                            <div class="reportes-table-wrap">
+                                <table class="reportes-table">
+
+                                    <thead>
+                                        <tr>
+                                            <th>Grado</th>
+                                            <th>Curso</th>
+                                            <th class="reportes-center">Nuevos</th>
+                                            <th class="reportes-center">Antiguos</th>
+                                            <th class="reportes-center">Transferidos</th>
+                                            <th class="reportes-center">Sin clasificar</th>
+                                            <th class="reportes-center">Total</th>
+                                        </tr>
+                                    </thead>
+
+                                    <tbody>
+                                        @forelse ($resumenCursos as $fila)
+                                            <tr>
+                                                <td>{{ $fila['grado'] }}</td>
+                                                <td>{{ $fila['curso'] }}</td>
+
+                                                <td class="reportes-center">
+                                                    {{ $fila['nuevos'] }}
+                                                </td>
+
+                                                <td class="reportes-center">
+                                                    {{ $fila['antiguos'] }}
+                                                </td>
+
+                                                <td class="reportes-center">
+                                                    {{ $fila['transferidos'] }}
+                                                </td>
+
+                                                <td class="reportes-center">
+                                                    {{ $fila['sin_clasificar'] }}
+                                                </td>
+
+                                                <td class="reportes-center">
+                                                    {{ $fila['total'] }}
+                                                </td>
+                                            </tr>
+                                        @empty
+                                            <tr>
+                                                <td colspan="7" class="reportes-center">
+                                                    No hay registros.
+                                                </td>
+                                            </tr>
+                                        @endforelse
+
+                                        <tr>
+                                            <td colspan="2">
+                                                <strong>TOTAL</strong>
+                                            </td>
+
+                                            <td class="reportes-center">
+                                                <strong>{{ $totales['nuevos'] }}</strong>
+                                            </td>
+
+                                            <td class="reportes-center">
+                                                <strong>{{ $totales['antiguos'] }}</strong>
+                                            </td>
+
+                                            <td class="reportes-center">
+                                                <strong>{{ $totales['transferidos'] }}</strong>
+                                            </td>
+
+                                            <td class="reportes-center">
+                                                <strong>{{ $totales['sin_clasificar'] }}</strong>
+                                            </td>
+
+                                            <td class="reportes-center">
+                                                <strong>{{ $totales['total'] }}</strong>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+
+                                </table>
+                            </div>
+
+                        </div>
+                    </details>
+
+                </div>
+
+                {{-- INACTIVOS Y RETIRADOS --}}
+                        @if (
+                            $matriculados['total_inactivos'] > 0
+                            || $matriculados['total_retirados'] > 0
+                        )
+                            <div class="reportes-indicadores">
+
+                                @if ($matriculados['total_inactivos'] > 0)
+                                    <div class="reportes-indicador">
+                                        <span>Inactivos</span>
+                                        <strong>
+                                            {{ $matriculados['total_inactivos'] }}
+                                        </strong>
+                                    </div>
+                                @endif
+
+                                @if ($matriculados['total_retirados'] > 0)
+                                    <div class="reportes-indicador">
+                                        <span>Retirados</span>
+                                        <strong>
+                                            {{ $matriculados['total_retirados'] }}
+                                        </strong>
+                                    </div>
+                                @endif
+
+                            </div>
+                        @endif
+
+                    @endif
+
+                </div>
+
             </section>
         @endif
     </div>
