@@ -4,6 +4,7 @@ namespace App\Services\Financiero\Pagos\Bancos;
 
 use App\Models\FormaPago;
 use App\Models\PagoBancario;
+use App\Models\HistorialOperacionBancaria;
 use App\Models\MovimientoCarteraEstudiante;
 use App\Services\Financiero\Pagos\RegistrarPagoService;
 use App\Services\Financiero\Pagos\CarteraEstudianteService;
@@ -27,14 +28,52 @@ class ConciliarPagoBancoService
         array $registro,
         int $registradoPor,
         int $sedeId,
-        int $periodoLectivoId
+        int $periodoLectivoId,
+        ?int $historialId = null
     ): array {
         return DB::transaction(function () use (
             $registro,
             $registradoPor,
             $sedeId,
-            $periodoLectivoId
+            $periodoLectivoId,
+            $historialId
         ) {
+
+            /*
+            |--------------------------------------------------------------------------
+            | Validar historial de importación bancaria
+            |--------------------------------------------------------------------------
+            */
+
+            $historial = null;
+
+            if ($historialId !== null) {
+                $historial = HistorialOperacionBancaria::query()
+                    ->whereKey($historialId)
+                    ->where('sede_id', $sedeId)
+                    ->where(
+                        'periodo_lectivo_id',
+                        $periodoLectivoId
+                    )
+                    ->where('usuario_id', $registradoPor)
+                    ->where(
+                        'tipo_operacion',
+                        HistorialOperacionBancaria::IMPORTACION
+                    )
+                    ->where(
+                        'estado',
+                        HistorialOperacionBancaria::ESTADO_PROCESANDO
+                    )
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $historial) {
+                    throw new DomainException(
+                        'La importación bancaria no es válida '
+                        . 'o ya no se encuentra en procesamiento.'
+                    );
+                }
+            }
             /*
             |--------------------------------------------------------------------------
             | Validar datos bancarios y duplicados
@@ -60,7 +99,7 @@ class ConciliarPagoBancoService
 
             if (
                 PagoBancario::query()
-                    ->where('no_pago', $noPago)
+                    ->where('no_pago_vigente', $noPago)
                     ->exists()
             ) {
                 throw new DomainException(
@@ -91,7 +130,7 @@ class ConciliarPagoBancoService
 
             if (
                 PagoBancario::query()
-                    ->where('no_pago', $noPago)
+                    ->where('no_pago_vigente', $noPago)
                     ->exists()
             ) {
                 throw new DomainException(
@@ -509,6 +548,50 @@ class ConciliarPagoBancoService
 
             /*
             |--------------------------------------------------------------------------
+            | Capturar estado anterior de las órdenes digitales
+            |--------------------------------------------------------------------------
+            */
+
+            $trazabilidadOrdenes = [];
+
+            if (
+                $historial !== null
+                && $detallesActualizar !== []
+            ) {
+                $ordenesTrazabilidad = $detalles
+                    ->filter(fn ($detalle) =>
+                        isset($detallesActualizar[$detalle->id])
+                    )
+                    ->pluck('orden_pago_id')
+                    ->unique()
+                    ->sort()
+                    ->values();
+
+                foreach ($ordenesTrazabilidad as $ordenId) {
+                    $ordenAnterior = DB::table('ordenes_pago')
+                        ->where('id', $ordenId)
+                        ->lockForUpdate()
+                        ->first();
+
+                    $detallesAnteriores = DB::table(
+                        'ordenes_pago_detalles'
+                    )
+                        ->where('orden_pago_id', $ordenId)
+                        ->orderBy('id')
+                        ->lockForUpdate()
+                        ->get();
+
+                    $trazabilidadOrdenes[$ordenId] = [
+                        'estado_anterior' => [
+                            'orden' => $ordenAnterior,
+                            'detalles' => $detallesAnteriores->all(),
+                        ],
+                    ];
+                }
+            }
+
+            /*
+            |--------------------------------------------------------------------------
             | Actualizar detalles de órdenes
             |--------------------------------------------------------------------------
             */
@@ -577,6 +660,7 @@ class ConciliarPagoBancoService
 
             $pagoBancario = PagoBancario::create([
                 'operacion_pago_id' => $resultado['operacion_id'],
+                'historial_operacion_bancaria_id' => $historialId,
                 'id_banco' => $registro['id_banco'],
                 'no_pago' => $noPago,
                 'fecha' => $fechaPago,
@@ -589,6 +673,69 @@ class ConciliarPagoBancoService
                 'campo1' => $registro['campo1'],
                 'campo2' => $registro['campo2'],
             ]);
+
+            /*
+            |--------------------------------------------------------------------------
+            | Guardar trazabilidad de las órdenes digitales
+            |--------------------------------------------------------------------------
+            */
+
+            foreach ($trazabilidadOrdenes as $ordenId => $datos) {
+                $ordenPosterior = DB::table('ordenes_pago')
+                    ->where('id', $ordenId)
+                    ->lockForUpdate()
+                    ->first();
+
+                $detallesPosteriores = DB::table(
+                    'ordenes_pago_detalles'
+                )
+                    ->where('orden_pago_id', $ordenId)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                $estadoPosterior = [
+                    'orden' => $ordenPosterior,
+                    'detalles' => $detallesPosteriores->all(),
+                ];
+
+                DB::table(
+                    'pagos_bancarios_ordenes_trazabilidad'
+                )->insert([
+                    'pago_bancario_id' =>
+                        $pagoBancario->id,
+
+                    'orden_pago_id' =>
+                        $ordenId,
+
+                    'estado_anterior' => json_encode(
+                        $datos['estado_anterior'],
+                        JSON_THROW_ON_ERROR
+                    ),
+
+                    'estado_posterior' => json_encode(
+                        $estadoPosterior,
+                        JSON_THROW_ON_ERROR
+                    ),
+
+                    'created_at' => now(),
+                ]);
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Actualizar totales de la importación
+            |--------------------------------------------------------------------------
+            */
+
+            if ($historial !== null) {
+                $historial->increment('cantidad_registros');
+
+                $historial->increment(
+                    'total_importado',
+                    $pagoBancario->total
+                );
+            }
 
             return [
                 'pago_bancario_id' => $pagoBancario->id,

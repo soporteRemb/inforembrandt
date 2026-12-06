@@ -18,7 +18,8 @@ class ImportarPagosBancoService
         array $registros,
         int $registradoPor,
         int $sedeId,
-        int $periodoLectivoId
+        int $periodoLectivoId,
+        ?int $historialId = null
     ): array {
         if ($registradoPor <= 0) {
             throw new DomainException(
@@ -67,7 +68,7 @@ class ImportarPagosBancoService
 
                 if (
                     PagoBancario::query()
-                        ->where('no_pago', $noPago)
+                        ->where('no_pago_vigente', $noPago)
                         ->exists()
                 ) {
                     $resultado['duplicados']++;
@@ -94,6 +95,7 @@ class ImportarPagosBancoService
                     registradoPor: $registradoPor,
                     sedeId: $sedeId,
                     periodoLectivoId: $periodoLectivoId,
+                    historialId: $historialId,
                 );
 
                 $resultado['procesados']++;
@@ -121,7 +123,7 @@ class ImportarPagosBancoService
 
                 if (
                     PagoBancario::query()
-                        ->where('no_pago', $noPago)
+                        ->where('no_pago_vigente', $noPago)
                         ->exists()
                 ) {
                     $resultado['duplicados']++;
@@ -149,22 +151,11 @@ class ImportarPagosBancoService
             } catch (Throwable $e) {
                 /*
                 |--------------------------------------------------------------------------
-                | Errores inesperados
+                | Interrumpir la importación ante errores técnicos inesperados
                 |--------------------------------------------------------------------------
                 */
 
-                report($e);
-
-                $resultado['omitidos']++;
-
-                $resultado['inconsistencias'][] = [
-                    'fila' => $fila,
-                    'no_pago' => $noPago,
-                    'tipo' => 'error',
-                    'motivo' =>
-                        'No fue posible registrar el pago. '
-                        . 'Consulte el registro de errores del sistema.',
-                ];
+                throw $e;
             }
         }
 

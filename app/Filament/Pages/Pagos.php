@@ -5,8 +5,8 @@ namespace App\Filament\Pages;
 use App\Models\PeriodoLectivo;
 use App\Models\OrdenPago;
 use App\Models\ConceptoCobro;
-use App\Services\Financiero\Pagos\RegistrarOtrosIngresosService;
 
+use App\Services\Financiero\Pagos\RegistrarOtrosIngresosService;
 use App\Services\Financiero\Pagos\PagosService;
 use App\Services\Financiero\Pagos\RegistrarPagoService;
 use App\Services\Financiero\Pagos\HistorialPagosService;
@@ -24,23 +24,22 @@ use App\Services\Financiero\Pagos\HistorialOperacionesBancariasService;
 use App\Services\Financiero\Pagos\Bancos\LeerArchivoBancoService;
 use App\Services\Financiero\Pagos\Bancos\ImportarPagosBancoService;
 use App\Services\Financiero\Pagos\Bancos\IdentificarEstudianteBancoService;
+use App\Services\Financiero\Pagos\Bancos\BloqueoImportacionBancoService;
 use App\Services\Pagos\OrdenPagoService;
 use App\Services\Financiero\Pagos\Pdf\ReciboPdfPainter;
-use Livewire\Attributes\Locked;
-
-
 use App\Services\Financiero\Pagos\Pdf\ReciboPdfService;
 use App\Services\Financiero\Pagos\Pdf\ExtractoPdfService;
+
 
 use App\Traits\HasPagePermissions;
 
 use Filament\Pages\Page;
-
 use Filament\Notifications\Notification;
 
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Storage;
 
+use Livewire\Attributes\Locked;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
@@ -611,31 +610,59 @@ class Pagos extends Page
                 return;
             }
 
-            $resultado = app(
-                ImportarPagosBancoService::class
-            )->importar(
-                registros: $validacion['validos'],
-                registradoPor: (int) auth()->id(),
-                sedeId: $contexto['sede_id'],
-                periodoLectivoId: $contexto['periodo_lectivo_id'],
-            );
+            /*
+            |--------------------------------------------------------------------------
+            | Procesar importación bancaria bajo bloqueo exclusivo
+            |--------------------------------------------------------------------------
+            */
 
-            // Registrar únicamente importaciones con pagos procesados.
-            if ($resultado['procesados'] > 0) {
-                try {
-                    app(HistorialOperacionesBancariasService::class)
-                        ->registrarImportacion(
+            $resultado = app(
+                BloqueoImportacionBancoService::class
+            )->ejecutar(
+                sedeId: $contexto['sede_id'],
+                accion: function () use ($contexto, $validacion) {
+                    $servicioHistorial = app(
+                        HistorialOperacionesBancariasService::class
+                    );
+
+                    $historial = $servicioHistorial->iniciarImportacion(
+                        sedeId: $contexto['sede_id'],
+                        periodoLectivoId: $contexto['periodo_lectivo_id'],
+                        usuario: auth()->user(),
+                        nombreArchivo: $this->archivoImportacionBancaria
+                            ->getClientOriginalName(),
+                    );
+
+                    try {
+                        $resultado = app(
+                            ImportarPagosBancoService::class
+                        )->importar(
+                            registros: $validacion['validos'],
+                            registradoPor: (int) auth()->id(),
                             sedeId: $contexto['sede_id'],
                             periodoLectivoId: $contexto['periodo_lectivo_id'],
-                            usuario: auth()->user(),
-                            nombreArchivo: $this->archivoImportacionBancaria
-                                ->getClientOriginalName(),
-                            cantidadRegistros: (int) $resultado['procesados'],
+                            historialId: $historial->id,
                         );
-                } catch (Throwable $e) {
-                    report($e);
+                    } catch (Throwable $e) {
+                        try {
+                            $servicioHistorial->finalizarImportacion(
+                                historialId: $historial->id,
+                                interrumpida: true,
+                            );
+                        } catch (Throwable $errorHistorial) {
+                            report($errorHistorial);
+                        }
+
+                        throw $e;
+                    }
+
+                    $servicioHistorial->finalizarImportacion(
+                        historialId: $historial->id,
+                    );
+
+                    return $resultado;
                 }
-            }
+            );
 
             $resultado['inconsistencias'] = array_merge(
                 $validacion['inconsistencias'],

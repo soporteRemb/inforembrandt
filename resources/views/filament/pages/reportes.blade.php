@@ -488,6 +488,142 @@
             }
 
         }
+
+        /* =========================================================
+        REVERSIÓN DE IMPORTACIONES BANCARIAS
+        ========================================================= */
+
+        .reportes-accion-reversar {
+            padding: 4px 8px;
+            border: 0;
+            background: transparent;
+            color: #b91c1c;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .reportes-accion-reversar:hover:not(:disabled) {
+            color: #991b1b;
+            text-decoration: underline;
+        }
+
+        .reportes-accion-reversar:disabled {
+            opacity: .5;
+            cursor: not-allowed;
+        }
+
+        .reportes-estado-completada {
+            color: #15803d;
+            font-weight: 700;
+        }
+
+        .reportes-estado-reversada {
+            color: #b91c1c;
+            font-weight: 700;
+        }
+
+        .reportes-estado-interrumpida,
+        .reportes-estado-procesando {
+            color: #b45309;
+            font-weight: 700;
+        }
+
+        .reportes-estado-historica {
+            color: #64748b;
+        }
+
+        .reportes-auditoria-bancaria {
+            margin-top: 5px;
+            max-width: 320px;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            font-size: 11px;
+            color: #64748b;
+        }
+
+        /* =========================================================
+        MODAL DE REVERSIÓN BANCARIA
+        ========================================================= */
+
+        .reportes-modal-fondo {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: rgba(15, 23, 42, .55);
+        }
+
+        .reportes-modal {
+            width: 100%;
+            max-width: 620px;
+            max-height: 90vh;
+            overflow-y: auto;
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 20px 50px rgba(15, 23, 42, .25);
+        }
+
+        .reportes-modal-titulo {
+            color: #991b1b;
+            font-size: 18px;
+            font-weight: 800;
+        }
+
+        .reportes-modal-advertencia {
+            margin: 16px 0;
+            padding: 12px;
+            border: 1px solid #fecaca;
+            border-radius: 8px;
+            background: #fef2f2;
+            color: #991b1b;
+            line-height: 1.6;
+        }
+
+        .reportes-modal-archivo {
+            margin-bottom: 16px;
+            overflow-wrap: anywhere;
+        }
+
+        .reportes-modal-textarea {
+            width: 100%;
+            min-height: 100px;
+            padding: 10px 12px;
+            border: 1px solid #d7dee7;
+            border-radius: 7px;
+            resize: vertical;
+            font-size: 13px;
+            color: #1e293b;
+            background: #fff;
+        }
+
+        .reportes-modal-textarea:focus {
+            outline: none;
+            border-color: #b91c1c;
+            box-shadow: 0 0 0 3px rgba(185, 28, 28, .07);
+        }
+
+        .reportes-modal-botones {
+            display: flex;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+            gap: 10px;
+            padding: 14px 16px;
+            border-top: 1px solid #e5eaf0;
+        }
+
+        .reportes-btn-cancelar {
+            background: #fff;
+            border-color: #d7dee7;
+            color: #475569;
+        }
+
+        .reportes-btn-cancelar:hover:not(:disabled) {
+            background: #f1f5f9;
+        }
     </style>
 
 
@@ -1067,23 +1203,115 @@
                                         <th>HORA</th>
                                         <th>USUARIO</th>
                                         <th>OPERACIÓN</th>
+                                        <th>ESTADO</th>
+
+                                        @if ($this->puedeReversarImportacionBancaria())
+                                            <th class="reportes-center">ACCIÓN</th>
+                                        @endif
                                     </tr>
                                 </thead>
 
                                 <tbody>
                                     @forelse ($registrosBancarios as $fila)
-                                        <tr>
+                                        <tr wire:key="historial-bancario-{{ $fila['id'] }}">
                                             <td>{{ $fila['fecha'] }}</td>
                                             <td>{{ $fila['hora'] }}</td>
                                             <td>{{ $fila['usuario'] }}</td>
                                             <td>{{ $fila['operacion'] }}</td>
+
+                                            <td>
+                                                @if ($fila['tipo_operacion'] === 'importacion')
+                                                    @switch($fila['estado'])
+                                                        @case('completada')
+                                                            <span class="reportes-estado-completada">
+                                                                Completada
+                                                            </span>
+                                                            @break
+
+                                                        @case('reversada')
+                                                            <span class="reportes-estado-reversada">
+                                                                Reversada
+                                                            </span>
+
+                                                            <div class="reportes-auditoria-bancaria">
+                                                                <div>
+                                                                    Fecha: {{ $fila['reversado_en'] }}
+                                                                </div>
+
+                                                                <div>
+                                                                    Usuario: {{ $fila['reversado_por'] ?? 'No disponible' }}
+                                                                </div>
+
+                                                                <div>
+                                                                    Motivo: {{ $fila['motivo_reversion'] }}
+                                                                </div>
+                                                            </div>
+                                                            @break
+
+                                                        @case('interrumpida')
+                                                            <span class="reportes-estado-interrumpida">
+                                                                Interrumpida
+                                                            </span>
+                                                            @break
+
+                                                        @case('procesando')
+                                                            <span class="reportes-estado-procesando">
+                                                                Procesando
+                                                            </span>
+                                                            @break
+
+                                                        @case(null)
+                                                            <span class="reportes-estado-historica">
+                                                                Histórica
+                                                            </span>
+                                                            @break
+
+                                                        @default
+                                                            {{ $fila['estado'] }}
+                                                    @endswitch
+                                                @else
+                                                    —
+                                                @endif
+                                            </td>
+
+                                            @if ($this->puedeReversarImportacionBancaria())
+                                                <td class="reportes-center">
+                                                    @if ($fila['puede_reversarse'])
+                                                        <button
+                                                            type="button"
+                                                            class="reportes-accion-reversar"
+                                                            wire:click="abrirModalReversionBancaria({{ $fila['id'] }})"
+                                                            wire:loading.attr="disabled"
+                                                        >
+                                                            Reversar
+                                                        </button>
+                                                    @elseif (
+                                                        $fila['tipo_operacion'] === 'importacion'
+                                                        && $fila['estado'] === 'procesando'
+                                                    )
+                                                        <button
+                                                            type="button"
+                                                            class="reportes-accion-reversar"
+                                                            wire:click="recuperarImportacionesBancarias"
+                                                            wire:confirm="¿Verificar las importaciones interrumpidas de toda la sede y periodo activos? Esta acción no anula pagos."
+                                                            wire:loading.attr="disabled"
+                                                        >
+                                                            Recuperar
+                                                        </button>
+                                                    @else
+                                                        —
+                                                    @endif
+                                                </td>
+                                            @endif
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="4" class="reportes-center">
-                                                No se encontraron operaciones
-                                                bancarias para los parámetros
-                                                seleccionados.
+                                            <td
+                                                colspan="{{ $this->puedeReversarImportacionBancaria() ? 6 : 5 }}"
+                                                class="reportes-center"
+                                            >
+                                                No se encontraron operaciones bancarias
+                                                para los parámetros seleccionados.
                                             </td>
                                         </tr>
                                     @endforelse
@@ -1398,5 +1626,192 @@
 
             </section>
         @endif
+
+
+
+
+
+
+
+
+        {{-- MODAL: REVERSIÓN DE IMPORTACIÓN BANCARIA --}}
+        @if (
+            $reporteSeleccionado === 'historial_bancario'
+            && $mostrarModalReversionBancaria
+            && $importacionBancariaSeleccionada !== null
+            && $this->puedeReversarImportacionBancaria()
+        )
+            <div
+                class="reportes-modal-fondo"
+                wire:key="modal-reversion-bancaria"
+                x-data
+                x-trap.noscroll="true"
+            >
+                <div
+                    class="reportes-modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="titulo-reversion-bancaria"
+                >
+                    <div class="reportes-panel-header">
+                        <h2
+                            id="titulo-reversion-bancaria"
+                            class="reportes-modal-titulo"
+                        >
+                            Reversar importación bancaria
+                        </h2>
+                    </div>
+
+                    <div class="reportes-panel-body">
+
+                        <div class="reportes-contexto">
+                            <div>
+                                <span>Sede</span>
+                                <strong>{{ $nombreSede }}</strong>
+                            </div>
+
+                            <div>
+                                <span>Periodo lectivo</span>
+
+                                <strong class="reportes-periodo">
+                                    {{ $nombrePeriodo }}
+                                </strong>
+                            </div>
+                        </div>
+
+                        <div class="reportes-modal-archivo">
+                            <span class="reportes-label">
+                                Archivo importado
+                            </span>
+
+                            <strong>
+                                {{ $importacionBancariaSeleccionada['nombre_archivo'] ?? 'No disponible' }}
+                            </strong>
+                        </div>
+
+                        <div class="reportes-contexto">
+                            <div>
+                                <span>Fecha de importación</span>
+
+                                <strong>
+                                    {{ $importacionBancariaSeleccionada['fecha'] }}
+                                </strong>
+                            </div>
+
+                            <div>
+                                <span>Usuario que importó</span>
+
+                                <strong>
+                                    {{ $importacionBancariaSeleccionada['usuario'] }}
+                                </strong>
+                            </div>
+                        </div>
+
+                        <div class="reportes-indicadores">
+                            <div class="reportes-indicador">
+                                <span>Pagos a reversar</span>
+
+                                <strong>
+                                    {{ $importacionBancariaSeleccionada['cantidad_pagos'] }}
+                                </strong>
+                            </div>
+
+                            <div class="reportes-indicador">
+                                <span>Total a reversar</span>
+
+                                <strong class="reportes-estado-reversada">
+                                    $ {{ number_format(
+                                        $importacionBancariaSeleccionada['total_importado'],
+                                        2,
+                                        ',',
+                                        '.'
+                                    ) }}
+                                </strong>
+                            </div>
+                        </div>
+
+                        <div class="reportes-modal-advertencia">
+                            <strong>Importante:</strong>
+
+                            Se anularán los recibos correspondientes,
+                            se restablecerá la cartera y los saldos
+                            a favor afectados, y se habilitarán nuevamente
+                            los números de pago para su importación.
+
+                            Esta acción quedará registrada en el historial.
+                        </div>
+
+                        <div class="reportes-field">
+                            <label
+                                class="reportes-label"
+                                for="motivo-reversion-bancaria"
+                            >
+                                Motivo de la reversión
+
+                                <span class="reportes-required">*</span>
+                            </label>
+
+                            <textarea
+                                id="motivo-reversion-bancaria"
+                                class="reportes-modal-textarea"
+                                wire:model="motivoReversionBancaria"
+                                maxlength="1000"
+                                placeholder="Indique el motivo de la reversión..."
+                                wire:loading.attr="disabled"
+                                wire:target="confirmarReversionBancaria"
+                            ></textarea>
+
+                            @error('motivoReversionBancaria')
+                                <p class="reportes-error">
+                                    {{ $message }}
+                                </p>
+                            @enderror
+                        </div>
+
+                    </div>
+
+                    <div class="reportes-modal-botones">
+                        <button
+                            type="button"
+                            class="reportes-btn reportes-btn-cancelar"
+                            wire:click="cerrarModalReversionBancaria"
+                            wire:loading.attr="disabled"
+                            wire:target="confirmarReversionBancaria,cerrarModalReversionBancaria"
+                        >
+                            Cancelar
+                        </button>
+
+                        <button
+                            type="button"
+                            class="reportes-btn reportes-btn-primary"
+                            wire:click="confirmarReversionBancaria"
+                            wire:loading.attr="disabled"
+                            wire:target="confirmarReversionBancaria,cerrarModalReversionBancaria"
+                        >
+                            <span
+                                wire:loading.remove
+                                wire:target="confirmarReversionBancaria"
+                            >
+                                Confirmar reversión
+                            </span>
+
+                            <span
+                                wire:loading
+                                wire:target="confirmarReversionBancaria"
+                            >
+                                Reversando...
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        @endif
+
+
+
+
+
+
+
     </div>
 </x-filament-panels::page>

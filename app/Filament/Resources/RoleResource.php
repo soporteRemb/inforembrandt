@@ -358,6 +358,7 @@ class RoleResource extends Resource
             'editar_pre_matriculas' => 'Editar pre-matrículas',
             'exportar_pre_matriculas' => 'Exportar pre-matrículas',
             'ver_historial_pre_matriculas' => 'Ver historial',
+            'reversar_importacion_bancaria' => 'Reversar importación bancaria',
         ];
 
         if (isset($etiquetasEspeciales[$name])) {

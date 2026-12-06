@@ -17,6 +17,7 @@ class HistorialBancarioService
         $hasta = Carbon::parse($fechaHasta)->addDay()->startOfDay();
 
         $operaciones = HistorialOperacionBancaria::query()
+            ->with('reversadoPor')
             ->where('sede_id', $sedeId)
             ->where('periodo_lectivo_id', $periodoLectivoId)
             ->where('created_at', '>=', $desde)
@@ -31,10 +32,13 @@ class HistorialBancarioService
                 ->setTimezone('America/Bogota');
 
             return [
+                'id' => (int) $operacion->id,
+
                 'fecha' => $fecha->format('d/m/Y'),
                 'hora' => $fecha->format('h:i:s A'),
                 'fecha_hora' => $fecha->format('Y-m-d H:i:s'),
                 'usuario' => $operacion->nombre_usuario,
+
                 'operacion' => match ($operacion->tipo_operacion) {
                     HistorialOperacionBancaria::EXPORTACION =>
                         'Exportación de archivo plano bancario',
@@ -44,6 +48,34 @@ class HistorialBancarioService
 
                     default => $operacion->tipo_operacion,
                 },
+
+                'tipo_operacion' => $operacion->tipo_operacion,
+                'nombre_archivo' => $operacion->nombre_archivo,
+                'estado' => $operacion->estado,
+                'cantidad_pagos' => (int) $operacion->cantidad_registros,
+                'total_importado' => $operacion->total_importado,
+
+                'reversado_en' => $operacion->reversado_en
+                    ?->copy()
+                    ->setTimezone('America/Bogota')
+                    ->format('d/m/Y h:i:s A'),
+
+                'reversado_por' => $operacion->reversadoPor?->name,
+                'motivo_reversion' => $operacion->motivo_reversion,
+
+                'puede_reversarse' =>
+                    $operacion->tipo_operacion
+                        === HistorialOperacionBancaria::IMPORTACION
+                    && in_array(
+                        $operacion->estado,
+                        [
+                            HistorialOperacionBancaria::ESTADO_COMPLETADA,
+                            HistorialOperacionBancaria::ESTADO_INTERRUMPIDA,
+                        ],
+                        true
+                    )
+                    && $operacion->reversado_en === null
+                    && $operacion->cantidad_registros > 0,
             ];
         })->values()->all();
 

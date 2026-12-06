@@ -118,6 +118,7 @@ class PermissionsSeeder extends Seeder
 
             'Reportes' => [
                 'ver_reportes',
+                'reversar_importacion_bancaria',
             ],
 
             'Otros Parámetros' => [
