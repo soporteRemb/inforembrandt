@@ -408,16 +408,29 @@
             @php
                 $registro = $generados[$tipo] ?? null;
 
-                /*
-                * Si existe el documento final de matrícula firmado,
-                * los seis documentos que lo componen se consideran
-                * entregados.
-                */
+                $esFormatoNuevo = in_array(
+                    $tipo,
+                    [
+                        'consentimiento_informado',
+                        'rae',
+                    ],
+                    true
+                );
+
                 $entregadoPorFirma =
-                    $documentoFirma !== null;
+                    $documentoFirma !== null
+                    && (
+                        !$esFormatoNuevo
+                        || !$estadoFormatos['firma_antigua']
+                    );
+
+                $entregadoPorComplemento =
+                    $esFormatoNuevo
+                    && $estadoFormatos['completo_con_complemento'];
 
                 $entregado =
                     $entregadoPorFirma
+                    || $entregadoPorComplemento
                     || $registro !== null;
             @endphp
 
@@ -436,7 +449,9 @@
                             'autorizacion_consulta',
                             'autorizacion_pagare',
                             'autorizacion_datos',
-                        ])
+                            'consentimiento_informado',
+                            'rae',
+                            ])
                         ? route('students.pdf.formato', [
                             'student' => $student,
                             'tipo' => $tipo,
@@ -484,6 +499,16 @@
                                 Documento de matrícula firmado
                             </span>
 
+                        @elseif($entregadoPorComplemento)
+
+                            <span class="done">
+                                ✓ Entregado
+                            </span>
+
+                            <span class="who">
+                                Complemento manual de matrícula
+                            </span>
+
                         @elseif($registro)
 
                             <span class="done">
@@ -509,12 +534,16 @@
                     <button
                         class="toggle-btn {{ $entregado ? 'on' : 'off' }}"
                         id="toggle-{{ $tipo }}"
-                        @if(!$entregadoPorFirma)
+                        @if(!$entregadoPorFirma && !$entregadoPorComplemento)
                             onclick="toggleDoc('{{ $tipo }}')"
                         @endif
-                        @if($entregadoPorFirma)
+
+                        @if($entregadoPorFirma || $entregadoPorComplemento)
                             disabled
-                            title="Entregado mediante documento de matrícula firmado"
+                            title="{{ $entregadoPorComplemento
+                                ? 'Entregado mediante complemento manual'
+                                : 'Entregado mediante documento de matrícula firmado'
+                            }}"
                         @else
                             title="{{ $registro
                                 ? 'Desmarcar como entregado'
@@ -679,6 +708,63 @@
                 Ver PDF
             </a>
         </div>
+
+        @if($complementoManual)
+            <div
+                style="
+                    margin-top: 8px;
+                    padding: 12px 16px;
+                    background: #f0fdf4;
+                    border: 1px solid #bbf7d0;
+                    border-radius: 9px;
+                    display: flex;
+                    align-items: center;
+                    gap: 12px;
+                "
+            >
+                <div style="flex:1; min-width:0;">
+                    <div
+                        style="
+                            font-size: 0.82rem;
+                            font-weight: 700;
+                            color: #166534;
+                        "
+                    >
+                        ✓ Complemento manual de matrícula
+                    </div>
+
+                    <div
+                        style="
+                            margin-top: 2px;
+                            font-size: 0.75rem;
+                            color: #64748b;
+                            overflow: hidden;
+                            text-overflow: ellipsis;
+                            white-space: nowrap;
+                        "
+                        title="{{ $complementoManual->nombre_original }}"
+                    >
+                        {{ $complementoManual->nombre_original }}
+                    </div>
+                </div>
+
+                <a
+                    href="{{ route(
+                        'estudiantes.documentos.archivos.ver',
+                        $complementoManual
+                    ) }}"
+                    target="_blank"
+                    class="doc-btn"
+                    style="
+                        background: white;
+                        color: #166534;
+                        border: 1px solid #86efac;
+                    "
+                >
+                    Ver PDF
+                </a>
+            </div>
+        @endif
 
     @elseif(
         $firmaElectronica

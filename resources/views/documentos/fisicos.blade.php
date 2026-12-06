@@ -329,7 +329,15 @@
             </span>
         </div>
 
-        @foreach($items as $key => $label)
+        @foreach(
+            array_merge(
+                $items,
+                [
+                    'complemento_matricula_manual' =>
+                        'Complemento manual de matrícula (Consentimiento informado y RAE) — Opcional',
+                ]
+            ) as $key => $label
+        )
 
             @php
                 $documentosTipo = $documentosPorTipo->get(
@@ -470,7 +478,9 @@
                                 <input
                                     type="file"
                                     name="documento"
-                                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                    accept="{{ $key === 'complemento_matricula_manual'
+                                        ? '.pdf'
+                                        : '.pdf,.jpg,.jpeg,.png,.webp' }}"
                                     required
                                 >
 
@@ -484,7 +494,11 @@
                             </form>
 
                             <div class="upload-help">
-                                PDF, JPG, JPEG, PNG o WebP · Máximo 10 MB
+                                @if($key === 'complemento_matricula_manual')
+                                    PDF · Máximo 10 MB · Documento opcional
+                                @else
+                                    PDF, JPG, JPEG, PNG o WebP · Máximo 10 MB
+                                @endif
                             </div>
 
                         </div>

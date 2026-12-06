@@ -126,6 +126,20 @@ class DocumentoEstudianteController extends Controller
             ],
         ]);
 
+        if (
+            $request->input('tipo_documento')
+            === 'complemento_matricula_manual'
+        ) {
+            $request->validate([
+                'documento' => [
+                    'required',
+                    'file',
+                    'mimes:pdf',
+                    'max:10240',
+                ],
+            ]);
+        }
+
         $servicio->guardar(
             $student,
             (string) $request->input(

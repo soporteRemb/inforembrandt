@@ -588,6 +588,104 @@
 
 
 
+
+
+
+    @if(
+        blank($buscarParametro)
+        || str_contains(
+            \Illuminate\Support\Str::ascii(
+                mb_strtolower(
+                    'Administrativos institucionales rector rectora rectoría coordinación académica convivencia nombres documentos matrícula'
+                )
+            ),
+            \Illuminate\Support\Str::ascii(
+                mb_strtolower(trim($buscarParametro))
+            )
+        )
+    )
+        <div class="op-card">
+
+            <div class="op-card-header">
+                <h2>Administrativos institucionales</h2>
+
+                <p>
+                    Configure los nombres de los responsables
+                    institucionales que aparecerán en los documentos.
+                </p>
+            </div>
+
+            <div class="op-card-body">
+
+                @foreach(
+                    \App\Models\AdministrativoInstitucional::cargos()
+                    as $cargo => $label
+                )
+                    <div
+                        style="padding: 10px 0;"
+                        wire:key="administrativo-{{ $cargo }}"
+                    >
+                        <label
+                            for="administrativo-{{ $cargo }}"
+                            class="op-promocion-label"
+                        >
+                            {{ $label }}
+                        </label>
+
+                        <input
+                            id="administrativo-{{ $cargo }}"
+                            type="text"
+                            wire:model="administrativos.{{ $cargo }}"
+                            class="op-input-desc"
+                            placeholder="Nombre completo"
+                            maxlength="200"
+                        >
+
+                        @error('administrativos.' . $cargo)
+                            <div
+                                style="
+                                    margin-top: 6px;
+                                    color: #dc2626;
+                                    font-size: 13px;
+                                "
+                            >
+                                {{ $message }}
+                            </div>
+                        @enderror
+
+                    </div>
+                @endforeach
+
+            </div>
+
+            <div class="op-card-footer">
+                <button
+                    type="button"
+                    wire:click="guardarAdministrativos"
+                    wire:loading.attr="disabled"
+                    wire:target="guardarAdministrativos"
+                    class="op-btn-save"
+                >
+                    Guardar administrativos
+                </button>
+            </div>
+
+        </div>
+    @endif
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     <div class="op-card">
         <div class="op-card-header">
             <h2>Límites de pago extemporáneo</h2>

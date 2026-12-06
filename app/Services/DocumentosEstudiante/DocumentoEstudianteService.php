@@ -22,9 +22,9 @@ class DocumentoEstudianteService
 
     public function tipos(): array
     {
-        return config(
-            'pre_matricula_documentos.tipos',
-            []
+        return array_merge(
+            config('pre_matricula_documentos.tipos', []),
+            config('pre_matricula_documentos.tipos_administrativos', [])
         );
     }
 

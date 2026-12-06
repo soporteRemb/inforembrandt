@@ -552,6 +552,7 @@ class PromocionEstudiantesService
                 'matricula_electronica',
                 'hoja_matricula',
                 'pre_matricula',
+                'complemento_matricula_manual',
             ])
             ->where('origen', '!=', 'firma_electronica')
             ->get();

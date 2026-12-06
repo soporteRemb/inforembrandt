@@ -13,6 +13,8 @@ class ResolverPlantillaPdf
         'autorizacion_consulta' => 'autorizacion_consulta',
         'autorizacion_pagare' => 'autorizacion_pagare',
         'autorizacion_datos' => 'autorizacion_datos',
+        'consentimiento_informado' => 'consentimiento_informado',
+        'rae' => 'rae',
     ];
 
     public function obtenerRuta(string $tipo): string

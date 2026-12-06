@@ -570,24 +570,17 @@ class StudentResource extends Resource
                                 if (!$record) return new HtmlString('');
 
                                 $url = url("/students/{$record->id}/documentos");
-                                $todos = \App\Models\StudentDocumento::todos();
-                                $entregados = $record->documentos->pluck('tipo')->toArray();
-                                $total = count($todos);
+                                $estado = app(
+                                    \App\Services\DocumentosEstudiante\EstadoFormatosMatriculaService::class
+                                )->obtener($record);
 
-                                /*
-                                * Si existe el documento final de matrícula firmado,
-                                * todos los formatos que lo componen se consideran entregados.
-                                */
-                                $tieneDocumentoFirmado = $record
-                                    ->archivosDocumentos()
-                                    ->where('tipo_documento', 'matricula_electronica')
-                                    ->exists();
+                                $total = $estado['total'];
+                                $done = $estado['generados'];
+                                $pend = $estado['pendientes'];
 
-                                $done = $tieneDocumentoFirmado
-                                    ? $total
-                                    : count(array_intersect(array_keys($todos), $entregados));
-
-                                $pend = $total - $done;
+                                $textoComplemento = $estado['completo_con_complemento']
+                                    ? ' + Complemento manual'
+                                    : '';
 
                                 $badge = $pend === 0
                                     ? '<span style="background:#bbf7d0;color:#166534;padding:2px 10px;border-radius:99px;font-size:0.75rem;font-weight:700;">✓ Completo</span>'
@@ -618,7 +611,7 @@ class StudentResource extends Resource
                                                     </div>
 
                                                     <div style="font-size:0.75rem;color:#16a34a;margin-top:1px;">
-                                                        ' . $done . ' / ' . $total . ' formatos generados
+                                                        ' . $done . ' / ' . $total . ' formatos generados' . $textoComplemento . '
                                                     </div>
                                                 </div>
                                             </div>

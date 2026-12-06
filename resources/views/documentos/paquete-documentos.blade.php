@@ -102,6 +102,23 @@
     ]) }}"
 ></iframe>
 
+
+<iframe
+    src="{{ route('students.pdf.formato', [
+        'student' => $student,
+        'tipo' => 'consentimiento_informado',
+        'modo' => 'paquete',
+    ]) }}"
+></iframe>
+
+<iframe
+    src="{{ route('students.pdf.formato', [
+        'student' => $student,
+        'tipo' => 'rae',
+        'modo' => 'paquete',
+    ]) }}"
+></iframe>
+
 <script>
     const nombreArchivo = @json($nombreArchivo);
 
@@ -112,6 +129,8 @@
         autorizacion_consulta: null,
         autorizacion_pagare: null,
         autorizacion_datos: null,
+        consentimiento_informado: null,
+        rae: null,
     };
 
     window.addEventListener(
@@ -148,13 +167,6 @@
                 datos.bytes
             );
 
-            console.log(
-                `${datos.documento} recibido:`,
-                documentosRecibidos[
-                    datos.documento
-                ].length,
-                'bytes'
-            );
 
             comprobarDocumentos();
         }
@@ -180,21 +192,6 @@
             'mensaje'
         ).textContent =
             'Los documentos fueron generados correctamente.';
-
-        console.log(
-            'DOCUMENTOS PREPARADOS:',
-            {
-                contrato:
-                    documentosRecibidos
-                        .contrato.length,
-
-                comportamiento:
-                    documentosRecibidos
-                        .comportamiento.length,
-
-                nombreArchivo,
-            }
-        );
         
         unirDocumentos();
     }
@@ -289,6 +286,34 @@
                 }
             ),
             'autorizacion-datos.pdf'
+        );
+
+        formulario.append(
+            'consentimiento_informado',
+            new Blob(
+                [
+                    documentosRecibidos
+                        .consentimiento_informado
+                ],
+                {
+                    type: 'application/pdf',
+                }
+            ),
+            'consentimiento-informado.pdf'
+        );
+
+        formulario.append(
+            'rae',
+            new Blob(
+                [
+                    documentosRecibidos
+                        .rae
+                ],
+                {
+                    type: 'application/pdf',
+                }
+            ),
+            'rae.pdf'
         );
 
         document.getElementById(

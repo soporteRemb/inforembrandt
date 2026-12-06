@@ -283,6 +283,14 @@
             color: #111827;
         }
 
+        .zp-voluntary {
+            margin-top: 3px;
+            font-size: 11px;
+            font-weight: 500;
+            color: #64748b;
+            line-height: 1.2;
+        }
+
         .zp-money {
             font-weight: 750;
             white-space: nowrap;
@@ -1331,6 +1339,12 @@
                                         <div class="zp-concept">
                                             {{ $obligacion['concepto'] }}
                                         </div>
+
+                                        @if(! (bool) ($obligacion['obligatorio'] ?? true))
+                                            <div class="zp-voluntary">
+                                                Voluntario
+                                            </div>
+                                        @endif
 
                                         @if($enProceso)
                                             <div style="margin-top:5px;">

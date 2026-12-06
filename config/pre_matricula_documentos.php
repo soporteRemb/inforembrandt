@@ -125,6 +125,14 @@ return [
         ],
     ],
 
+    'tipos_administrativos' => [
+
+        'complemento_matricula_manual' => [
+            'nombre' => 'Complemento manual de matrícula (Consentimiento informado y RAE)',
+        ],
+
+    ],
+
     'tipos_formulario' => [
 
         'registro_civil' => [

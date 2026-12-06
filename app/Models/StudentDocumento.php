@@ -74,6 +74,20 @@ class StudentDocumento extends Model
                 'text' => '#1e293b',
                 'border' => '#94a3b8',
             ],
+
+            'consentimiento_informado' => [
+                'label' => 'Consentimiento informado CV-F07',
+                'color' => '#dcfce7',
+                'text' => '#166534',
+                'border' => '#86efac',
+            ],
+
+            'rae' => [
+                'label' => 'RAE del Manual de Convivencia CA-F28',
+                'color' => '#e0e7ff',
+                'text' => '#3730a3',
+                'border' => '#a5b4fc',
+            ],
         ];
     }
 }

@@ -22,6 +22,7 @@ class CopiarDocumentosEstudiantePreMatriculaService
                 'matricula_electronica',
                 'hoja_matricula',
                 'pre_matricula',
+                'complemento_matricula_manual',
             ])
             ->orderBy('id')
             ->get();

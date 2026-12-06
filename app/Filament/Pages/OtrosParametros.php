@@ -8,6 +8,7 @@ use App\Models\Jornada;
 use App\Models\TipoLimiteExtemporaneo;
 use App\Models\FormaPago;
 use App\Models\PeriodoLectivo;
+use App\Models\AdministrativoInstitucional;
 
 use App\Services\Estudiantes\PromocionEstudiantesService;
 
@@ -44,6 +45,7 @@ class OtrosParametros extends Page
 
     public array $eps = [];
     public array $jornadas = [];
+    public array $administrativos = [];
     public array $tiposLimite = [];
     public array $formasPago = [];
     public string $proximoConsecutivoBancario = '';
@@ -77,6 +79,7 @@ class OtrosParametros extends Page
         $this->cargarRangos();
         $this->cargarEps();
         $this->cargarJornadas();
+        $this->cargarAdministrativos();
         $this->cargarTiposLimite();
         $this->cargarFormasPago();
 
@@ -209,6 +212,58 @@ class OtrosParametros extends Page
 
         Notification::make()
             ->title('EPS guardadas correctamente')
+            ->success()
+            ->send();
+    }
+
+    public function cargarAdministrativos(): void
+    {
+        $nombres = AdministrativoInstitucional::query()
+            ->pluck('nombre', 'cargo');
+
+        $this->administrativos = [];
+
+        foreach (AdministrativoInstitucional::cargos() as $cargo => $label) {
+            $this->administrativos[$cargo] =
+                (string) ($nombres[$cargo] ?? '');
+        }
+    }
+
+    public function guardarAdministrativos(): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        $reglas = [];
+
+        foreach (AdministrativoInstitucional::cargos() as $cargo => $label) {
+            $reglas["administrativos.{$cargo}"] = [
+                'nullable',
+                'string',
+                'max:200',
+            ];
+        }
+
+        $this->validate($reglas);
+
+        DB::transaction(function () {
+
+            foreach (AdministrativoInstitucional::cargos() as $cargo => $label) {
+
+                $nombre = trim(
+                    $this->administrativos[$cargo] ?? ''
+                );
+
+                AdministrativoInstitucional::updateOrCreate(
+                    ['cargo' => $cargo],
+                    ['nombre' => $nombre !== '' ? $nombre : null]
+                );
+            }
+        });
+
+        $this->cargarAdministrativos();
+
+        Notification::make()
+            ->title('Administrativos guardados correctamente')
             ->success()
             ->send();
     }

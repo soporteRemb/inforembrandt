@@ -13,6 +13,8 @@ use App\Services\DocumentosEstudiante\AutorizacionConsultaPdf;
 use App\Services\DocumentosEstudiante\AutorizacionUsoPagarePdf;
 use App\Services\DocumentosEstudiante\AutorizacionDatosPersonalesPdf;
 use App\Services\DocumentosEstudiante\ResolverPlantillaPdf;
+use App\Services\DocumentosEstudiante\ConsentimientoInformadoPdf;
+use App\Services\DocumentosEstudiante\RaePdf;
 
 use Barryvdh\DomPDF\Facade\Pdf;
 
@@ -110,12 +112,27 @@ class StudentPdfController extends Controller
             ->latest()
             ->first();
 
+        $complementoManual = $student
+            ->archivosDocumentos()
+            ->where(
+                'tipo_documento',
+                'complemento_matricula_manual'
+            )
+            ->latest('id')
+            ->first();
+
+        $estadoFormatos = app(
+            \App\Services\DocumentosEstudiante\EstadoFormatosMatriculaService::class
+        )->obtener($student);
+
         return view(
             'documentos.estudiante',
             compact(
                 'student',
                 'documentoFirma',
-                'firmaElectronica'
+                'firmaElectronica',
+                'complementoManual',
+                'estadoFormatos'
             )
         );
     }
@@ -138,6 +155,18 @@ class StudentPdfController extends Controller
         */
         if ($tipo === 'contrato_servicios') {
             return app(ContratoServicioPdf::class)
+                ->generar($student);
+        }
+
+        if ($tipo === 'consentimiento_informado') {
+
+            return app(ConsentimientoInformadoPdf::class)
+                ->generar($student);
+        }
+
+        if ($tipo === 'rae') {
+
+            return app(RaePdf::class)
                 ->generar($student);
         }
 
@@ -337,6 +366,7 @@ class StudentPdfController extends Controller
 
         $checked = $documentosPorTipo
             ->keys()
+            ->intersect(array_keys($items))
             ->values()
             ->all();
 
@@ -423,6 +453,18 @@ class StudentPdfController extends Controller
                 'file',
                 'mimetypes:application/pdf',
             ],
+
+            'consentimiento_informado' => [
+                'required',
+                'file',
+                'mimetypes:application/pdf',
+            ],
+
+            'rae' => [
+                'required',
+                'file',
+                'mimetypes:application/pdf',
+            ],
         ]);
 
         $primerNombre = mb_strtoupper(
@@ -478,6 +520,16 @@ class StudentPdfController extends Controller
             . DIRECTORY_SEPARATOR
             . 'autorizacion-datos.pdf';
 
+        $rutaConsentimientoInformado =
+            $directorioTemporal
+            . DIRECTORY_SEPARATOR
+            . 'consentimiento-informado.pdf';
+
+        $rutaRae =
+            $directorioTemporal
+            . DIRECTORY_SEPARATOR
+            . 'rae.pdf';
+
         $rutaSalida =
             $directorioTemporal
             . DIRECTORY_SEPARATOR
@@ -524,13 +576,28 @@ class StudentPdfController extends Controller
                 'autorizacion-datos.pdf'
             );
 
+            $request
+                ->file('consentimiento_informado')
+                ->move(
+                    $directorioTemporal,
+                    'consentimiento-informado.pdf'
+                );
+
+            $request
+                ->file('rae')
+                ->move(
+                    $directorioTemporal,
+                    'rae.pdf'
+                );
+
             $qpdf = config(
                 'services.qpdf.binary',
                 'qpdf'
             );
 
+
             $comando = sprintf(
-                '"%s" --empty --pages "%s" 1-z "%s" 1-z "%s" 1-z "%s" 1-z "%s" 1-z "%s" 1-z -- "%s" 2>&1',
+                '"%s" --empty --pages "%s" 1-z "%s" 1-z "%s" 1-z "%s" 1-z "%s" 1-z "%s" 1-z "%s" 1-z "%s" 1-z -- "%s" 2>&1',
                 $qpdf,
                 $rutaContrato,
                 $rutaComportamiento,
@@ -538,6 +605,8 @@ class StudentPdfController extends Controller
                 $rutaAutorizacionConsulta,
                 $rutaAutorizacionPagare,
                 $rutaAutorizacionDatos,
+                $rutaConsentimientoInformado,
+                $rutaRae,
                 $rutaSalida
             );
 
