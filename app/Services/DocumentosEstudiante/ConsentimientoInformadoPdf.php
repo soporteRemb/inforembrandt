@@ -167,7 +167,7 @@ class ConsentimientoInformadoPdf
                 $acudiente?->telefono
             ),
 
-            'CV_Fecha' => '',
+            'CV_Fecha' => now('America/Bogota')->format('d/m/Y'),
 
             // Firma pendiente de confirmación.
 
