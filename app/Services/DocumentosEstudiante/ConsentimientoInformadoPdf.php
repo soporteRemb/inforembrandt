@@ -171,7 +171,7 @@ class ConsentimientoInformadoPdf
 
             // Firma pendiente de confirmación.
 
-            'CV_FirmaEstudiante' => '',
+            'CV_FirmaEstudiante' => $nombreEstudiante,
 
             'CV_EstudianteFinal' => $nombreEstudiante,
 
