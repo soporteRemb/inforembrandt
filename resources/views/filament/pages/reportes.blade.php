@@ -1401,6 +1401,9 @@
                     $registros = $matriculados['registros'];
                     $resumenCursos = $matriculados['resumen_cursos'];
                     $totales = $matriculados['totales'];
+
+                    $pendientes = $matriculados['pendientes_matricula'];
+                    $totalesPendientes = $matriculados['totales_pendientes_matricula'];
                 @endphp
 
                 {{-- ENCABEZADO --}}
@@ -1430,8 +1433,18 @@
                     </div>
 
                     <div class="reportes-indicador">
-                        <span>Transferidos</span>
-                        <strong>{{ $totales['transferidos'] }}</strong>
+                        <span>Sin clasificar</span>
+
+                        <strong style="color: #d97706;">
+                            {{ $totales['sin_clasificar'] }}
+                        </strong>
+
+                        @if ($totales['sin_clasificar'] > 0)
+                            <small style="color: #d97706;">
+                                Campo Control vacío o por corregir.
+                                Seleccione Nuevo o Antiguo.
+                            </small>
+                        @endif
                     </div>
 
                     <div class="reportes-indicador reportes-indicador-verde">
@@ -1473,7 +1486,24 @@
                                     <td>{{ $fila['grado'] }}</td>
                                     <td>{{ $fila['curso'] }}</td>
                                     <td>{{ $fila['fecha_matricula'] }}</td>
-                                    <td>{{ $fila['control'] }}</td>
+                                    <td>
+                                        @if (
+                                            in_array(
+                                                $fila['control'],
+                                                [
+                                                    'Estudiante nuevo',
+                                                    'Estudiante antiguo',
+                                                ],
+                                                true
+                                            )
+                                        )
+                                            {{ $fila['control_descripcion'] }}
+                                        @else
+                                            <span style="color: #d97706;">
+                                                {{ $fila['control_descripcion'] }}
+                                            </span>
+                                        @endif
+                                    </td>
                                 </tr>
                             @empty
                                 <tr>
@@ -1517,7 +1547,6 @@
                                             <th>Curso</th>
                                             <th class="reportes-center">Nuevos</th>
                                             <th class="reportes-center">Antiguos</th>
-                                            <th class="reportes-center">Transferidos</th>
                                             <th class="reportes-center">Sin clasificar</th>
                                             <th class="reportes-center">Total</th>
                                         </tr>
@@ -1538,10 +1567,6 @@
                                                 </td>
 
                                                 <td class="reportes-center">
-                                                    {{ $fila['transferidos'] }}
-                                                </td>
-
-                                                <td class="reportes-center">
                                                     {{ $fila['sin_clasificar'] }}
                                                 </td>
 
@@ -1551,7 +1576,7 @@
                                             </tr>
                                         @empty
                                             <tr>
-                                                <td colspan="7" class="reportes-center">
+                                                <td colspan="6" class="reportes-center">
                                                     No hay registros.
                                                 </td>
                                             </tr>
@@ -1568,10 +1593,6 @@
 
                                             <td class="reportes-center">
                                                 <strong>{{ $totales['antiguos'] }}</strong>
-                                            </td>
-
-                                            <td class="reportes-center">
-                                                <strong>{{ $totales['transferidos'] }}</strong>
                                             </td>
 
                                             <td class="reportes-center">
@@ -1620,6 +1641,172 @@
                             </div>
                         @endif
 
+                            {{-- PENDIENTES DE MATRÍCULA ELECTRÓNICA --}}
+                            @if ($totalesPendientes['total'] > 0)
+
+                                <div
+                                    style="
+                                        margin-top: 24px;
+                                        padding: 16px;
+                                        border: 1px solid #d97706;
+                                        border-radius: 8px;
+                                    "
+                                >
+
+                                    <h3
+                                        style="
+                                            color: #d97706;
+                                            font-size: 16px;
+                                            font-weight: 700;
+                                            margin-bottom: 8px;
+                                        "
+                                    >
+                                        Observaciones administrativas
+                                    </h3>
+
+                                    <p style="font-weight: 600;">
+                                        {{ $totalesPendientes['total'] }}
+                                        estudiantes pendientes de matrícula electrónica.
+                                    </p>
+
+                                    <p style="margin-top: 6px;">
+                                        Tienen fecha de matrícula registrada,
+                                        pero no tienen documento de matrícula electrónica.
+                                    </p>
+
+                                    <p style="margin-top: 6px;">
+                                        Estos estudiantes no están incluidos en los
+                                        {{ $totales['total'] }} estudiantes matriculados.
+                                    </p>
+
+                                    <div
+                                        class="reportes-table-wrap"
+                                        style="margin-top: 16px;"
+                                    >
+                                        <table class="reportes-table">
+
+                                            <tbody>
+
+                                                <tr>
+                                                    <td>
+                                                        Estudiantes nuevos pendientes
+                                                    </td>
+
+                                                    <td class="reportes-center">
+                                                        <strong>
+                                                            {{ $totalesPendientes['nuevos'] }}
+                                                        </strong>
+                                                    </td>
+                                                </tr>
+
+                                                <tr>
+                                                    <td>
+                                                        Estudiantes antiguos pendientes
+                                                    </td>
+
+                                                    <td class="reportes-center">
+                                                        <strong>
+                                                            {{ $totalesPendientes['antiguos'] }}
+                                                        </strong>
+                                                    </td>
+                                                </tr>
+
+                                                <tr>
+                                                    <td>
+                                                        Estudiantes pendientes con
+                                                        Control vacío o por corregir
+                                                    </td>
+
+                                                    <td class="reportes-center">
+                                                        <strong>
+                                                            {{ $totalesPendientes['sin_clasificar'] }}
+                                                        </strong>
+                                                    </td>
+                                                </tr>
+
+                                                <tr>
+                                                    <td>
+                                                        <strong>TOTAL PENDIENTES</strong>
+                                                    </td>
+
+                                                    <td class="reportes-center">
+                                                        <strong>
+                                                            {{ $totalesPendientes['total'] }}
+                                                        </strong>
+                                                    </td>
+                                                </tr>
+
+                                            </tbody>
+
+                                        </table>
+                                    </div>
+
+                                    <details
+                                        class="reportes-resumen"
+                                        wire:key="pendientes-matricula-electronica"
+                                        style="margin-top: 16px;"
+                                    >
+
+                                        <summary>
+                                            <span>
+                                                Ver detalles de los
+                                                {{ $totalesPendientes['total'] }}
+                                                estudiantes pendientes
+                                            </span>
+
+                                            <x-heroicon-o-chevron-down />
+                                        </summary>
+
+                                        <div class="reportes-resumen-body">
+
+                                            <div class="reportes-table-wrap">
+
+                                                <table class="reportes-table">
+
+                                                    <thead>
+                                                        <tr>
+                                                            <th>CÓDIGO</th>
+                                                            <th>ESTUDIANTE</th>
+                                                            <th>FECHA MATRÍCULA</th>
+                                                            <th>CONTROL</th>
+                                                        </tr>
+                                                    </thead>
+
+                                                    <tbody>
+
+                                                        @foreach ($pendientes as $fila)
+                                                            <tr>
+                                                                <td>
+                                                                    {{ $fila['codigo'] }}
+                                                                </td>
+
+                                                                <td>
+                                                                    {{ $fila['estudiante'] }}
+                                                                </td>
+
+                                                                <td>
+                                                                    {{ $fila['fecha_matricula'] }}
+                                                                </td>
+
+                                                                <td>
+                                                                    {{ $fila['control_descripcion'] }}
+                                                                </td>
+                                                            </tr>
+                                                        @endforeach
+
+                                                    </tbody>
+
+                                                </table>
+
+                                            </div>
+
+                                        </div>
+
+                                    </details>
+
+                                </div>
+
+                            @endif
                     @endif
 
                 </div>

@@ -110,13 +110,11 @@ class ExportarEstudiantesMatriculadosExcelService
                 );
             }
 
-            if ($registro['control'] !== '') {
-                $sheet->setCellValueExplicit(
-                    "G{$fila}",
-                    $registro['control'],
-                    DataType::TYPE_STRING
-                );
-            }
+            $sheet->setCellValueExplicit(
+                "G{$fila}",
+                $registro['control_descripcion'],
+                DataType::TYPE_STRING
+            );
 
             $fila++;
         }
@@ -147,7 +145,6 @@ class ExportarEstudiantesMatriculadosExcelService
             'Curso',
             'Nuevos',
             'Antiguos',
-            'Transferidos',
             'Sin clasificar',
             'Total',
         ], null, "A{$fila}");
@@ -170,7 +167,6 @@ class ExportarEstudiantesMatriculadosExcelService
             $sheet->fromArray([
                 $registro['nuevos'],
                 $registro['antiguos'],
-                $registro['transferidos'],
                 $registro['sin_clasificar'],
                 $registro['total'],
             ], null, "C{$fila}", true);
@@ -191,7 +187,6 @@ class ExportarEstudiantesMatriculadosExcelService
             '',
             $totales['nuevos'],
             $totales['antiguos'],
-            $totales['transferidos'],
             $totales['sin_clasificar'],
             $totales['total'],
         ], null, "A{$fila}", true);
@@ -232,6 +227,132 @@ class ExportarEstudiantesMatriculadosExcelService
 
         /*
         |--------------------------------------------------------------------------
+        | Estudiantes pendientes de matrícula electrónica
+        |--------------------------------------------------------------------------
+        */
+
+        $pendientes = $resultado['pendientes_matricula'];
+
+        $totalesPendientes = $resultado['totales_pendientes_matricula'];
+
+        if ($totalesPendientes['total'] > 0) {
+            $fila += 3;
+
+            $sheet->setCellValue(
+                "A{$fila}",
+                'ESTUDIANTES PENDIENTES DE MATRÍCULA ELECTRÓNICA'
+            );
+
+            $sheet->getStyle("A{$fila}")
+                ->getFont()
+                ->setBold(true);
+
+            $fila++;
+
+            $sheet->setCellValue(
+                "A{$fila}",
+                'Tienen fecha de matrícula registrada, pero no tienen documento de matrícula electrónica.'
+            );
+
+            $fila++;
+
+            $sheet->setCellValue(
+                "A{$fila}",
+                'Estos estudiantes no están incluidos en el total de matriculados.'
+            );
+
+            $fila += 2;
+
+            $sheet->fromArray([
+                'Nuevos pendientes',
+                $totalesPendientes['nuevos'],
+            ], null, "A{$fila}", true);
+
+            $fila++;
+
+            $sheet->fromArray([
+                'Antiguos pendientes',
+                $totalesPendientes['antiguos'],
+            ], null, "A{$fila}", true);
+
+            $fila++;
+
+            $sheet->fromArray([
+                'Control sin clasificar',
+                $totalesPendientes['sin_clasificar'],
+            ], null, "A{$fila}", true);
+
+            $fila++;
+
+            $sheet->fromArray([
+                'TOTAL PENDIENTES',
+                $totalesPendientes['total'],
+            ], null, "A{$fila}", true);
+
+            $sheet->getStyle("A{$fila}:B{$fila}")
+                ->getFont()
+                ->setBold(true);
+
+            $fila += 2;
+
+            $sheet->fromArray([
+                'Código',
+                'Fecha matrícula',
+                'Estudiante',
+                '',
+                '',
+                '',
+                'Control',
+            ], null, "A{$fila}", true);
+
+            $sheet->getStyle("A{$fila}:G{$fila}")
+                ->getFont()
+                ->setBold(true);
+
+            $fila++;
+
+            $filaInicioPendientes = $fila;
+
+            foreach ($pendientes as $registro) {
+                $sheet->setCellValueExplicit(
+                    "A{$fila}",
+                    $registro['codigo'],
+                    DataType::TYPE_STRING
+                );
+
+                $sheet->setCellValue(
+                    "B{$fila}",
+                    Date::PHPToExcel(
+                        Carbon::parse(
+                            $registro['fecha_matricula_excel']
+                        )
+                    )
+                );
+
+                $sheet->setCellValueExplicit(
+                    "C{$fila}",
+                    $registro['estudiante'],
+                    DataType::TYPE_STRING
+                );
+
+                $sheet->setCellValueExplicit(
+                    "G{$fila}",
+                    $registro['control_descripcion'],
+                    DataType::TYPE_STRING
+                );
+
+                $fila++;
+            }
+
+            $sheet->getStyle(
+                "B{$filaInicioPendientes}:B".($fila - 1)
+            )
+                ->getNumberFormat()
+                ->setFormatCode('dd/mm/yyyy');
+        }
+
+        /*
+        |--------------------------------------------------------------------------
         | Anchos de columnas
         |--------------------------------------------------------------------------
         */
@@ -243,7 +364,7 @@ class ExportarEstudiantesMatriculadosExcelService
             'D' => 22,
             'E' => 18,
             'F' => 20,
-            'G' => 25,
+            'G' => 44,
         ];
 
         foreach ($anchos as $columna => $ancho) {

@@ -89,7 +89,13 @@
         <td class="label" style="width:140px">No. IDENTIFICACION:</td>
         <td class="value" style="width:160px">{{ $student->documento }}</td>
         <td class="label" style="width:60px">ESTADO</td>
-        <td class="value">{{ strtoupper($student->control == 'Estudiante nuevo' ? 'NUEVO' : ($student->control == 'Transferido' ? 'TRASLADO' : 'ANTIGUO')) }}</td>
+                <td class="value">
+            {{ match ($student->control) {
+                'Estudiante nuevo' => 'NUEVO',
+                'Estudiante antiguo' => 'ANTIGUO',
+                default => '',
+            } }}
+        </td>
     </tr>
 </table>
 

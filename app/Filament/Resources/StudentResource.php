@@ -327,7 +327,6 @@ class StudentResource extends Resource
                                 ->options([
                                     'Estudiante nuevo'   => 'Estudiante nuevo',
                                     'Estudiante antiguo' => 'Estudiante antiguo',
-                                    'Transferido'        => 'Transferido',
                                 ]),
                         ]),
 

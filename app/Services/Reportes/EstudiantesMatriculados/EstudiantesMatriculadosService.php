@@ -31,6 +31,53 @@ class EstudiantesMatriculadosService
             ->with('course')
             ->get();
 
+        /*
+        |--------------------------------------------------------------------------
+        | Estudiantes con fecha de matrícula sin documento electrónico
+        |--------------------------------------------------------------------------
+        */
+
+        $pendientes = Student::query()
+            ->where('sede_id', $sedeId)
+            ->where('periodo_lectivo_id', $periodoLectivoId)
+            ->whereDate('fecha_matricula', '>=', $fechaDesde)
+            ->whereDate('fecha_matricula', '<=', $fechaHasta)
+            ->whereDoesntHave('archivosDocumentos', function ($query) {
+                $query->where(
+                    'tipo_documento',
+                    'matricula_electronica'
+                );
+            })
+            ->get()
+            ->map(function ($estudiante) {
+                return [
+                    'student_id' => $estudiante->id,
+
+                    'codigo' => (string) $estudiante->codigo,
+
+                    'estudiante' => trim(
+                        $estudiante->apellidos.' '.$estudiante->nombres
+                    ),
+
+                    'fecha_matricula' => Carbon::parse(
+                        $estudiante->fecha_matricula
+                    )->format('d/m/Y'),
+
+                    'fecha_matricula_excel' => Carbon::parse(
+                        $estudiante->fecha_matricula
+                    )->format('Y-m-d'),
+
+                    'control' => (string) ($estudiante->control ?? ''),
+                    'control_descripcion' => $this->descripcionControl(
+                        $estudiante->control
+                    ),
+                ];
+            })
+            ->sortBy(
+                'estudiante',
+                SORT_NATURAL | SORT_FLAG_CASE
+            )
+            ->values();
         $registros = $estudiantes->map(function ($estudiante) {
             return [
                 'student_id' => $estudiante->id,
@@ -68,6 +115,10 @@ class EstudiantesMatriculadosService
                     : null,
 
                 'control' => (string) ($estudiante->control ?? ''),
+
+                'control_descripcion' => $this->descripcionControl(
+                    $estudiante->control
+                ),
 
                 'estado' => (string) ($estudiante->estado ?? ''),
             ];
@@ -157,6 +208,12 @@ class EstudiantesMatriculadosService
 
             'totales' => $this->contabilizar($registros),
 
+            'pendientes_matricula' => $pendientes->all(),
+
+            'totales_pendientes_matricula' => $this->contabilizar(
+                $pendientes
+            ),
+
             'total_inactivos' => $registros
                 ->where('estado', 'inactivo')
                 ->count(),
@@ -165,6 +222,21 @@ class EstudiantesMatriculadosService
                 ->where('estado', 'retirado')
                 ->count(),
         ];
+    }
+
+    protected function descripcionControl(?string $control): string
+    {
+        return match ($control) {
+            'Estudiante nuevo' => 'Estudiante nuevo',
+
+            'Estudiante antiguo' => 'Estudiante antiguo',
+
+            null, '' => 'Sin clasificar - Control vacío',
+
+            default => blank($control)
+                ? 'Sin clasificar - Control vacío'
+                : 'Sin clasificar - Control por corregir',
+        };
     }
 
     protected function contabilizar($registros): array
@@ -177,10 +249,6 @@ class EstudiantesMatriculadosService
             ->where('control', 'Estudiante antiguo')
             ->count();
 
-        $transferidos = $registros
-            ->where('control', 'Transferido')
-            ->count();
-
         $total = $registros->count();
 
         return [
@@ -188,12 +256,9 @@ class EstudiantesMatriculadosService
 
             'antiguos' => $antiguos,
 
-            'transferidos' => $transferidos,
-
             'sin_clasificar' => $total
                 - $nuevos
-                - $antiguos
-                - $transferidos,
+                - $antiguos,
 
             'total' => $total,
         ];
