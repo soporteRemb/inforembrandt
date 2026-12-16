@@ -10,6 +10,8 @@ class CatalogoReportes
             'resumen_ingresos' => 'Resumen de ingresos',
             'historial_bancario' => 'Historial de operaciones bancarias',
             'estudiantes_matriculados' => 'Estudiantes matriculados',
+            'listado_estudiantes' => 'Listado de estudiantes',
+            'listado_acudientes' => 'Listado de acudientes',
         ];
 
         asort($reportes, SORT_NATURAL | SORT_FLAG_CASE);

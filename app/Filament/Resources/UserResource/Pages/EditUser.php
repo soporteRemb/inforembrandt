@@ -297,18 +297,25 @@ class EditUser extends EditRecord
         |--------------------------------------------------------------------------
         */
 
-        $periodoLectivo = \App\Models\PeriodoLectivo::query()
-            ->where('sede_id', $sedeId)
-            ->where('nombre', (string) now()->year)
-            ->first();
+        abort_unless(
+            auth()->user()?->canAccessSede($sedeId),
+            403
+        );
 
-        if (! $periodoLectivo) {
+        try {
+            $periodosMatricula = app(
+                \App\Services\PreMatriculas\ConfiguracionMatriculaService::class
+            )->obtenerPeriodosConfigurados(
+                $sedeId
+            );
+        } catch (\Illuminate\Validation\ValidationException $exception) {
             throw \Illuminate\Validation\ValidationException::withMessages([
                 'data.sedes' =>
-                    'La sede seleccionada no tiene configurado el período lectivo '
-                    . now()->year . '.',
+                    $exception->validator->errors()->first(),
             ]);
         }
+
+        $periodoLectivo = $periodosMatricula['origen'];
 
         $administrador = auth()->user();
 

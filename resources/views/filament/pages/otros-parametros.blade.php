@@ -393,6 +393,24 @@
         }
     </style>
 
+        @php
+            $terminoBusqueda = \Illuminate\Support\Str::ascii(
+                mb_strtolower(trim($buscarParametro))
+            );
+
+            $coincideParametro = static function (
+                string $palabras
+            ) use ($terminoBusqueda): bool {
+                return $terminoBusqueda === ''
+                    || str_contains(
+                        \Illuminate\Support\Str::ascii(
+                            mb_strtolower($palabras)
+                        ),
+                        $terminoBusqueda
+                    );
+            };
+        @endphp
+
     <div class="op-container">
 
         <div class="op-search-card">
@@ -404,8 +422,10 @@
             >
         </div>
 
-        <div class="op-card">
-
+        <div
+            class="op-card"
+            @style(['display: none' => !$coincideParametro('Rangos de desempeño académico notas calificaciones convenciones boletines')])
+        >
             <div class="op-card-header">
                 <h2>Rangos de desempeño académico</h2>
                 <p>Configure los rangos utilizados para clasificar las notas.</p>
@@ -490,15 +510,16 @@
 
         </div>
 
-    </div>
 
 
 
 
 
 
-
-    <div class="op-card">
+    <div
+        class="op-card"
+        @style(['display: none' => !$coincideParametro('EPS salud entidades promotoras de salud')])
+    >
         <div class="op-card-header">
             <h2>EPS</h2>
             <p>Configure las EPS disponibles para seleccionar en estudiantes.</p>
@@ -544,7 +565,10 @@
 
 
 
-    <div class="op-card">
+    <div
+        class="op-card"
+        @style(['display: none' => !$coincideParametro('Jornadas académicas horarios')])
+    >
         <div class="op-card-header">
             <h2>Jornadas académicas</h2>
             <p>Configure las jornadas disponibles para cursos y boletines.</p>
@@ -591,17 +615,9 @@
 
 
 
-    @if(
-        blank($buscarParametro)
-        || str_contains(
-            \Illuminate\Support\Str::ascii(
-                mb_strtolower(
-                    'Administrativos institucionales rector rectora rectoría coordinación académica convivencia nombres documentos matrícula'
-                )
-            ),
-            \Illuminate\Support\Str::ascii(
-                mb_strtolower(trim($buscarParametro))
-            )
+    @if (
+        $coincideParametro(
+            'Administrativos institucionales rector rectora rectoría coordinación académica convivencia nombres documentos matrícula'
         )
     )
         <div class="op-card">
@@ -683,10 +699,197 @@
 
 
 
+    {{-- Configuración del periodo de matrículas --}}
+
+    @if (
+        $coincideParametro(
+            'Periodo de matrículas pre-matrículas campaña año origen destino sede configuración estudiantes nuevos'
+        )
+    )
+        <div class="op-card">
+
+            <div class="op-card-header">
+                <h2>Periodo de matrículas</h2>
+            </div>
+
+            <div class="op-card-body">
+
+                <div
+                    style="
+                        display: grid;
+                        grid-template-columns:
+                            repeat(auto-fit, minmax(200px, 1fr));
+                        gap: 16px;
+                    "
+                >
+
+                    <div>
+                        <label class="op-promocion-label">
+                            Sede
+                        </label>
+
+                        <select
+                            wire:model.live="sedeMatricula"
+                            class="op-input-desc"
+                        >
+                            <option value="">
+                                Seleccione una sede
+                            </option>
+
+                            @foreach ($sedesMatricula as $id => $nombre)
+                                <option value="{{ $id }}">
+                                    {{ $nombre }}
+                                </option>
+                            @endforeach
+                        </select>
+
+                        @error('sedeMatricula')
+                            <div style="color: #b91c1c; font-size: 12px;">
+                                {{ $message }}
+                            </div>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label class="op-promocion-label">
+                            Periodo destino de matrículas
+                        </label>
+
+                        <select
+                            wire:model.live="periodoMatriculaDestino"
+                            class="op-input-desc"
+                            @disabled(
+                                !$sedeMatricula
+                                || empty($periodosMatriculaDisponibles)
+                            )
+                        >
+                            <option value="">
+                                Seleccione el periodo
+                            </option>
+
+                            @foreach (
+                                $periodosMatriculaDisponibles as $id => $nombre
+                            )
+                                <option value="{{ $id }}">
+                                    {{ $nombre }}
+                                </option>
+                            @endforeach
+                        </select>
+
+                        @error('periodoMatriculaDestino')
+                            <div style="color: #b91c1c; font-size: 12px;">
+                                {{ $message }}
+                            </div>
+                        @enderror
+                    </div>
+
+                </div>
+
+                @if (
+                    $periodoMatriculaOrigenNombre
+                    && $periodoMatriculaDestinoNombre
+                )
+                    <div
+                        class="op-promocion-periodos"
+                        style="margin-top: 16px;"
+                    >
+                        <div>
+                            <span>Periodo origen</span>
+                            <strong>
+                                {{ $periodoMatriculaOrigenNombre }}
+                            </strong>
+                        </div>
+
+                        <div style="font-size: 24px; color: #991b1b;">
+                            →
+                        </div>
+
+                        <div>
+                            <span>Periodo destino</span>
+                            <strong>
+                                {{ $periodoMatriculaDestinoNombre }}
+                            </strong>
+                        </div>
+                    </div>
+                @endif
+
+                <div class="op-promocion-aviso">
+
+                    @if ($periodoMatriculaConfigurado)
+
+                        <div style="color: #15803d; font-weight: 600;">
+                            Configuración vigente
+                        </div>
+
+                    @elseif ($periodoMatriculaOrigenNombre)
+
+                        <div style="color: #b45309; font-weight: 600;">
+                            Configuración pendiente de guardar
+                        </div>
+
+                    @else
+
+                        <div style="color: #b45309; font-weight: 600;">
+                            No hay un periodo de matrículas válido seleccionado
+                        </div>
+
+                    @endif
+
+                    <div style="margin-top: 8px;">
+                        Esta configuración determina los periodos de origen
+                        y destino de los nuevos formularios de pre-matrícula,
+                        independientemente del año calendario.
+                    </div>
+
+                    <div style="margin-top: 6px;">
+                        Los formularios existentes conservarán sus periodos,
+                        información, documentos e historial.
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="op-card-footer">
+
+                <button
+                    type="button"
+                    class="op-btn-save"
+                    wire:click="guardarPeriodoMatricula"
+                    wire:loading.attr="disabled"
+                    wire:target="guardarPeriodoMatricula,sedeMatricula,periodoMatriculaDestino"
+                    @disabled(
+                        !$periodoMatriculaOrigenNombre
+                        || !$periodoMatriculaDestinoNombre
+                        || $periodoMatriculaConfigurado
+                    )
+                >
+                    Guardar configuración
+                </button>
+
+            </div>
+
+        </div>
+    @endif
 
 
 
-    <div class="op-card">
+
+
+
+
+
+
+
+
+
+
+
+
+    <div
+        class="op-card"
+        @style(['display: none' => !$coincideParametro('Límites de pago extemporáneo tarifas vencimientos')])
+    >
         <div class="op-card-header">
             <h2>Límites de pago extemporáneo</h2>
             <p>Configure los tipos que se usarán en las tarifas extemporáneas.</p>
@@ -734,7 +937,18 @@
     </div>
 
 
-    <div class="op-card">
+
+
+
+
+
+
+
+
+    <div
+        class="op-card"
+        @style(['display: none' => !$coincideParametro('Formas de pago métodos de pago referencia consignación comisión bancaria')])
+    >
         <div class="op-card-header">
             <h2>Formas de pago</h2>
             <p>Configure las opciones disponibles al registrar pagos de estudiantes.</p>
@@ -812,7 +1026,10 @@
 
 
     @if(auth()->user()?->hasAnyRole(['superadmin', 'admin', 'sistemas']))
-        <div class="op-card">
+        <div
+            class="op-card"
+            @style(['display: none' => !$coincideParametro('Consecutivo bancario ID_UNICO_PAGO exportación bancaria TXT')])
+        >
             <div class="op-card-header">
                 <h2>Consecutivo bancario — ID_UNICO_PAGO</h2>
                 <p>
@@ -877,11 +1094,9 @@
 
 
 
-    @if(
-        blank($buscarParametro)
-        || str_contains(
-            mb_strtolower('Promoción de estudiantes promocion grados cursos periodo lectivo'),
-            mb_strtolower(trim($buscarParametro))
+    @if (
+        $coincideParametro(
+            'Promoción de estudiantes grados cursos periodo lectivo'
         )
     )
         <div class="op-card">
@@ -1238,6 +1453,8 @@
 
         </x-slot>
 
-    </x-filament::modal>
+        </x-filament::modal>
+
+    </div>
 
 </x-filament-panels::page>

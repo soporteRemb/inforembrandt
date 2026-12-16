@@ -9,8 +9,10 @@ use App\Models\TipoLimiteExtemporaneo;
 use App\Models\FormaPago;
 use App\Models\PeriodoLectivo;
 use App\Models\AdministrativoInstitucional;
+use App\Models\Sede;
 
 use App\Services\Estudiantes\PromocionEstudiantesService;
+use App\Services\PreMatriculas\ConfiguracionMatriculaService;
 
 use App\Traits\HasPagePermissions;
 use Illuminate\Support\Facades\DB;
@@ -73,6 +75,26 @@ class OtrosParametros extends Page
     public array $promocionResumen = [];
     public array $promocionResultado = [];
 
+    /*
+    |--------------------------------------------------------------------------
+    | Configuración del periodo de matrículas
+    |--------------------------------------------------------------------------
+    */
+
+    public array $sedesMatricula = [];
+
+    public array $periodosMatriculaDisponibles = [];
+
+    public ?int $sedeMatricula = null;
+
+    public ?int $periodoMatriculaDestino = null;
+
+    public ?string $periodoMatriculaOrigenNombre = null;
+
+    public ?string $periodoMatriculaDestinoNombre = null;
+
+    public bool $periodoMatriculaConfigurado = false;
+
 
     public function mount(): void
     {
@@ -80,6 +102,7 @@ class OtrosParametros extends Page
         $this->cargarEps();
         $this->cargarJornadas();
         $this->cargarAdministrativos();
+        $this->cargarConfiguracionMatricula();
         $this->cargarTiposLimite();
         $this->cargarFormasPago();
 
@@ -264,6 +287,199 @@ class OtrosParametros extends Page
 
         Notification::make()
             ->title('Administrativos guardados correctamente')
+            ->success()
+            ->send();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Configuración del periodo de matrículas
+    |--------------------------------------------------------------------------
+    */
+
+    protected function cargarConfiguracionMatricula(): void
+    {
+        $usuario = auth()->user();
+
+        abort_unless(static::canAccess(), 403);
+
+        $consulta = $usuario->isAdmin()
+            ? Sede::query()
+            : $usuario->sedes();
+
+        $this->sedesMatricula = $consulta
+            ->where('sedes.activa', true)
+            ->orderBy('sedes.nombre')
+            ->pluck('sedes.nombre', 'sedes.id')
+            ->toArray();
+
+        $sedeActual = (int) session('sede_id');
+
+        $this->sedeMatricula = array_key_exists(
+            $sedeActual,
+            $this->sedesMatricula
+        )
+            ? $sedeActual
+            : array_key_first($this->sedesMatricula);
+
+        $this->cargarPeriodosMatricula();
+    }
+
+    protected function validarAccesoSedeMatricula(): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        abort_unless(
+            $this->sedeMatricula
+            && auth()->user()->canAccessSede(
+                $this->sedeMatricula
+            )
+            && Sede::query()
+                ->whereKey($this->sedeMatricula)
+                ->where('activa', true)
+                ->exists(),
+            403
+        );
+    }
+
+    public function updatedSedeMatricula(): void
+    {
+        $this->resetValidation();
+
+        $this->cargarPeriodosMatricula();
+    }
+
+    protected function cargarPeriodosMatricula(): void
+    {
+        $this->periodosMatriculaDisponibles = [];
+        $this->periodoMatriculaDestino = null;
+        $this->periodoMatriculaOrigenNombre = null;
+        $this->periodoMatriculaDestinoNombre = null;
+        $this->periodoMatriculaConfigurado = false;
+
+        if (! $this->sedeMatricula) {
+            return;
+        }
+
+        $this->validarAccesoSedeMatricula();
+
+        $servicio = app(
+            ConfiguracionMatriculaService::class
+        );
+
+        $this->periodosMatriculaDisponibles =
+            $servicio->obtenerPeriodosDisponibles(
+                $this->sedeMatricula
+            );
+
+        $configuracion = $servicio->obtenerConfiguracion(
+            $this->sedeMatricula
+        );
+
+        if (! $configuracion) {
+            return;
+        }
+
+        $this->periodoMatriculaDestino =
+            (int) $configuracion->periodo_destino_id;
+
+        $this->actualizarVistaPeriodosMatricula();
+    }
+
+    public function updatedPeriodoMatriculaDestino(): void
+    {
+        $this->resetValidation('periodoMatriculaDestino');
+
+        $this->actualizarVistaPeriodosMatricula();
+    }
+
+    protected function actualizarVistaPeriodosMatricula(): void
+    {
+        $this->periodoMatriculaOrigenNombre = null;
+        $this->periodoMatriculaDestinoNombre = null;
+        $this->periodoMatriculaConfigurado = false;
+
+        if (
+            ! $this->sedeMatricula
+            || ! $this->periodoMatriculaDestino
+        ) {
+            return;
+        }
+
+        $this->validarAccesoSedeMatricula();
+
+        $servicio = app(
+            ConfiguracionMatriculaService::class
+        );
+
+        try {
+            $periodos = $servicio->validarPeriodos(
+                $this->sedeMatricula,
+                $this->periodoMatriculaDestino
+            );
+        } catch (ValidationException $exception) {
+            $this->addError(
+                'periodoMatriculaDestino',
+                $exception->validator->errors()->first()
+            );
+
+            return;
+        }
+
+        $this->periodoMatriculaOrigenNombre =
+            (string) $periodos['origen']->nombre;
+
+        $this->periodoMatriculaDestinoNombre =
+            (string) $periodos['destino']->nombre;
+
+        $configuracion = $servicio->obtenerConfiguracion(
+            $this->sedeMatricula
+        );
+
+        $this->periodoMatriculaConfigurado =
+            $configuracion
+            && (int) $configuracion->periodo_destino_id
+                === $this->periodoMatriculaDestino;
+    }
+
+    public function guardarPeriodoMatricula(): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        $this->validate(
+            [
+                'sedeMatricula' => [
+                    'required',
+                    'integer',
+                ],
+                'periodoMatriculaDestino' => [
+                    'required',
+                    'integer',
+                ],
+            ],
+            [
+                'sedeMatricula.required' =>
+                    'Seleccione una sede.',
+                'periodoMatriculaDestino.required' =>
+                    'Seleccione el periodo destino de matrículas.',
+            ]
+        );
+
+        $this->validarAccesoSedeMatricula();
+
+        app(ConfiguracionMatriculaService::class)
+            ->guardarConfiguracion(
+                $this->sedeMatricula,
+                $this->periodoMatriculaDestino
+            );
+
+        $this->cargarPeriodosMatricula();
+
+        Notification::make()
+            ->title('Periodo de matrículas guardado')
+            ->body(
+                'La configuración se aplicará a los nuevos formularios de pre-matrícula.'
+            )
             ->success()
             ->send();
     }

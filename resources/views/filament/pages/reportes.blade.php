@@ -624,6 +624,22 @@
         .reportes-btn-cancelar:hover:not(:disabled) {
             background: #f1f5f9;
         }
+
+
+        /* Selectores de grado y curso de listados académicos */
+        select#listado-grado,
+        select#listado-curso {
+            background-repeat: no-repeat;
+            background-position: right 12px center;
+            background-size: 16px 16px;
+            padding-right: 36px;
+        }
+
+        select#listado-curso:disabled {
+            background-color: #f1f5f9;
+            opacity: .65;
+            cursor: not-allowed;
+        }
     </style>
 
 
@@ -820,6 +836,94 @@
                         </button>
                     </div>
                 @endif
+
+
+                {{-- FILTROS: LISTADOS ACADÉMICOS --}}
+                @if (in_array($reporteSeleccionado, ['listado_estudiantes', 'listado_acudientes'], true))
+
+                    <div class="reportes-filtros">
+
+                        <div class="reportes-field">
+                            <label class="reportes-label" for="listado-grado">
+                                Grado
+                            </label>
+
+                            <select
+                                id="listado-grado"
+                                class="reportes-input"
+                                wire:model.live="gradoListadoAcademico"
+                            >
+                                <option value="">Todos los grados</option>
+
+                                @foreach ($this->getGradosListadoAcademico() as $valor => $nombre)
+                                    <option value="{{ $valor }}">
+                                        {{ $nombre }}
+                                    </option>
+                                @endforeach
+                            </select>
+
+                            @error('gradoListadoAcademico')
+                                <p class="reportes-error">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        <div class="reportes-field">
+                            <label class="reportes-label" for="listado-curso">
+                                Curso
+                            </label>
+
+                            <select
+                                id="listado-curso"
+                                class="reportes-input"
+                                wire:model.live="cursoListadoAcademico"
+                                wire:key="listado-curso-{{ $gradoListadoAcademico }}"
+                                @disabled($gradoListadoAcademico === '')
+                            >
+                                <option value="">Todos los cursos</option>
+
+                                @foreach ($this->getCursosListadoAcademico() as $valor => $nombre)
+                                    <option value="{{ $valor }}">
+                                        {{ $nombre }}
+                                    </option>
+                                @endforeach
+                            </select>
+
+                            @error('cursoListadoAcademico')
+                                <p class="reportes-error">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                    </div>
+
+                    <div class="reportes-actions">
+                        <button
+                            type="button"
+                            class="reportes-btn reportes-btn-primary"
+                            wire:click="generarListadoAcademico"
+                            wire:loading.attr="disabled"
+                            @disabled(!$sede_id || !$periodo_lectivo_id)
+                        >
+                            <x-heroicon-o-eye />
+
+                            <span
+                                wire:loading.remove
+                                wire:target="generarListadoAcademico"
+                            >
+                                Generar vista previa
+                            </span>
+
+                            <span
+                                wire:loading
+                                wire:target="generarListadoAcademico"
+                            >
+                                Generando...
+                            </span>
+                        </button>
+                    </div>
+
+                @endif
+
+
 
 
         {{-- CONFIGURACIÓN: ESTUDIANTES MATRICULADOS --}}
@@ -1329,6 +1433,161 @@
                     @endif
                 </div>
             </section>
+        @endif
+
+
+
+
+
+
+
+
+
+
+        {{-- TARJETA: VISTA PREVIA DE LISTADOS ACADÉMICOS --}}
+        @if (in_array($reporteSeleccionado, ['listado_estudiantes', 'listado_acudientes'], true))
+
+            <section class="reportes-card">
+
+                <div class="reportes-panel-header">
+
+                    <h2 class="reportes-panel-title">
+                        Vista previa del reporte
+                    </h2>
+
+                    <button
+                        type="button"
+                        class="reportes-btn reportes-btn-excel"
+                        wire:click="exportarListadoAcademico"
+                        wire:loading.attr="disabled"
+                        @disabled($resultadoListadoAcademico === null)
+                    >
+                        <x-heroicon-o-arrow-down-tray
+                            wire:loading.remove
+                            wire:target="exportarListadoAcademico"
+                        />
+
+                        <x-filament::loading-indicator
+                            wire:loading
+                            wire:target="exportarListadoAcademico"
+                            class="h-5 w-5"
+                        />
+
+                        <span
+                            wire:loading.remove
+                            wire:target="exportarListadoAcademico"
+                        >
+                            Exportar a Excel
+                        </span>
+
+                        <span
+                            wire:loading
+                            wire:target="exportarListadoAcademico"
+                        >
+                            Exportando...
+                        </span>
+                    </button>
+
+                </div>
+
+                <div class="reportes-panel-body">
+
+                    @if ($resultadoListadoAcademico === null)
+
+                        <div class="reportes-placeholder">
+                            <x-heroicon-o-document-chart-bar />
+
+                            <p>
+                                Seleccione los filtros y genere
+                                la vista previa del reporte.
+                            </p>
+                        </div>
+
+                    @else
+
+                        <div class="reportes-encabezado">
+
+                            <h3>COLEGIO REMBRANDT</h3>
+
+                            <h4>
+                                {{ $reporteSeleccionado === 'listado_estudiantes'
+                                    ? 'LISTADO DE ESTUDIANTES'
+                                    : 'LISTADO DE ACUDIENTES' }}
+                            </h4>
+
+                            <p>
+                                {{ $nombreSede }}
+                                · {{ $nombrePeriodo }}
+                                · Estudiantes activos
+                            </p>
+
+                        </div>
+
+                        <div
+                            class="reportes-table-wrap"
+                            tabindex="0"
+                            role="region"
+                            aria-label="Listado académico"
+                        >
+
+                            <table class="reportes-table">
+
+                                <thead>
+                                    <tr>
+                                        @foreach ($resultadoListadoAcademico['encabezados'] as $encabezado)
+                                            <th style="white-space: nowrap;">
+                                                {{ $encabezado }}
+                                            </th>
+                                        @endforeach
+                                    </tr>
+                                </thead>
+
+                                <tbody>
+
+                                    @forelse ($resultadoListadoAcademico['filas'] as $fila)
+
+                                        <tr>
+                                            @foreach ($fila as $valor)
+                                                <td style="white-space: nowrap;">
+                                                    {{ $valor }}
+                                                </td>
+                                            @endforeach
+                                        </tr>
+
+                                    @empty
+
+                                        <tr>
+                                            <td
+                                                colspan="{{ count($resultadoListadoAcademico['encabezados']) }}"
+                                                class="reportes-center"
+                                            >
+                                                No se encontraron estudiantes activos
+                                                para los filtros seleccionados.
+                                            </td>
+                                        </tr>
+
+                                    @endforelse
+
+                                </tbody>
+
+                            </table>
+
+                        </div>
+
+                        <div class="reportes-total">
+                            <span>TOTAL ESTUDIANTES</span>
+
+                            <strong>
+                                {{ $resultadoListadoAcademico['total'] }}
+                            </strong>
+                        </div>
+
+                    @endif
+
+                </div>
+
+            </section>
+
         @endif
 
 
