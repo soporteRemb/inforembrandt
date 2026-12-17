@@ -153,15 +153,21 @@ class ExportarArchivoPlanoBancarioService
                 $fechaCorte
             );
 
+            $valorPendiente = (float) $resumen['total_pendiente'];
+
+            if ((int) round($valorPendiente) <= 0) {
+                continue;
+            }
+
             $registros[] = [
                 'estudiante' => $estudiante,
                 'deudor' => $deudor,
-                'valor_pendiente' => (float) $resumen['total_pendiente'],
+                'valor_pendiente' => $valorPendiente,
             ];
         }
 
         return [
-            'puede_generar' => true,
+            'puede_generar' => count($registros) > 0,
             'requiere_confirmacion' => false,
             'validacion' => $validacion,
             'registros' => $registros,
