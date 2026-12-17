@@ -12,6 +12,7 @@ use Illuminate\Validation\ValidationException;
 class CreateStudent extends CreateRecord
 {
     protected static string $resource = StudentResource::class;
+    protected static string $view = 'filament.resources.student-resource.pages.create-student';
     protected ?string $maxContentWidth = 'full';
 
     protected function onValidationError(ValidationException $exception): void

@@ -22,11 +22,13 @@ use Illuminate\Validation\ValidationException;
 class EditStudent extends EditRecord
 {
     protected static string $resource = StudentResource::class;
+    protected static string $view = 'filament.resources.student-resource.pages.edit-student';
     protected ?string $maxContentWidth = 'full';
 
     protected function onValidationError(ValidationException $exception): void
     {
         parent::onValidationError($exception);
+
 
         $campos = [];
 
