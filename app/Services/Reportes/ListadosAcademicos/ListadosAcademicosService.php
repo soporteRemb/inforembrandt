@@ -67,6 +67,9 @@ class ListadosAcademicosService
             ->where('sede_id', $sedeId)
             ->where('periodo_lectivo_id', $periodoId)
             ->where('estado', 'activo')
+            ->whereHas('archivosDocumentos', function ($query) {
+                $query->where('tipo_documento', 'matricula_electronica');
+            })
             ->with([
                 'course' => fn ($query) => $query
                     ->where('sede_id', $sedeId)
