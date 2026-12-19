@@ -348,55 +348,125 @@ class OrdenPagoService
         int $sedeId,
         int $periodoLectivoId
     ): void {
+        $userId = (int) auth()->id();
+
+        if ($userId <= 0) {
+            throw ValidationException::withMessages([
+                'orden' => 'No se pudo identificar el usuario.',
+            ]);
+        }
+
+        $this->procesarCancelacion(
+            ordenId: $ordenId,
+            userId: $userId,
+            origen: 'administracion',
+            studentId: $studentId,
+            sedeId: $sedeId,
+            periodoLectivoId: $periodoLectivoId,
+        );
+    }
+
+    public function cancelarOrdenDesdePortal(
+        int $ordenId
+    ): void {
+        $userId = (int) auth()->id();
+
+        if (
+            $userId <= 0
+            || ! auth()->user()?->can('ver_pagos_acudientes')
+        ) {
+            throw ValidationException::withMessages([
+                'orden' => 'No tienes autorización para realizar esta acción.',
+            ]);
+        }
+
+        $this->procesarCancelacion(
+            ordenId: $ordenId,
+            userId: $userId,
+            origen: 'portal_acudiente',
+        );
+    }
+
+    protected function procesarCancelacion(
+        int $ordenId,
+        int $userId,
+        string $origen,
+        ?int $studentId = null,
+        ?int $sedeId = null,
+        ?int $periodoLectivoId = null
+    ): void {
         DB::transaction(function () use (
             $ordenId,
+            $userId,
+            $origen,
             $studentId,
             $sedeId,
             $periodoLectivoId
         ) {
-            $orden = OrdenPago::query()
-                ->whereKey($ordenId)
+            $consulta = OrdenPago::query()
+                ->whereKey($ordenId);
+
+            if ($origen === 'portal_acudiente') {
+                $consulta->where('user_id', $userId);
+            }
+
+            $orden = $consulta
                 ->lockForUpdate()
-                ->firstOrFail();
+                ->first();
+
+            if (! $orden) {
+                throw ValidationException::withMessages([
+                    'orden' => 'La orden de pago no está disponible.',
+                ]);
+            }
 
             $detalles = $orden->detalles()
                 ->lockForUpdate()
                 ->get();
 
-            $perteneceAlEstudiante = $detalles->contains(
-                fn ($detalle) =>
-                    (int) $detalle->student_id === $studentId
-                    && (int) $detalle->sede_id === $sedeId
-                    && (int) $detalle->periodo_lectivo_id === $periodoLectivoId
+            if ($origen === 'administracion') {
+                $perteneceAlEstudiante = $detalles->contains(
+                    fn ($detalle) =>
+                        (int) $detalle->student_id === $studentId
+                        && (int) $detalle->sede_id === $sedeId
+                        && (int) $detalle->periodo_lectivo_id === $periodoLectivoId
+                );
+
+                if (! $perteneceAlEstudiante) {
+                    throw ValidationException::withMessages([
+                        'orden' => 'La orden no pertenece al estudiante seleccionado.',
+                    ]);
+                }
+            } else {
+                $zonaPagos = $this->zonaPagosService
+                    ->obtenerZonaPagos($userId);
+
+                $ordenVisible = collect(
+                    $zonaPagos['estudiantes'] ?? []
+                )
+                    ->flatMap(
+                        fn (array $estudiante) =>
+                            $estudiante['obligaciones'] ?? []
+                    )
+                    ->contains(
+                        fn (array $obligacion) =>
+                            (int) ($obligacion['orden_pago_id'] ?? 0)
+                                === $ordenId
+                            && ($obligacion['estado_pago'] ?? null)
+                                === 'en_proceso'
+                    );
+
+                if (! $ordenVisible) {
+                    throw ValidationException::withMessages([
+                        'orden' => 'Esta orden de pago ya no está disponible en tu portal.',
+                    ]);
+                }
+            }
+
+            $this->validarOrdenCancelable(
+                $orden,
+                $detalles
             );
-
-            if (! $perteneceAlEstudiante) {
-                throw ValidationException::withMessages([
-                    'orden' => 'La orden no pertenece al estudiante seleccionado.',
-                ]);
-            }
-
-            if (
-                $orden->estado !== 'pendiente'
-                || $orden->confirmada_en !== null
-                || $detalles->isEmpty()
-            ) {
-                throw ValidationException::withMessages([
-                    'orden' => 'Solo se pueden cancelar órdenes pendientes.',
-                ]);
-            }
-
-            $tienePagos = $detalles->contains(
-                fn ($detalle) =>
-                    $detalle->aplicacion_pago_id !== null
-                    || $detalle->estado !== 'pendiente'
-            );
-
-            if ($tienePagos) {
-                throw ValidationException::withMessages([
-                    'orden' => 'La orden tiene pagos aplicados o detalles procesados y no puede cancelarse.',
-                ]);
-            }
 
             $orden->detalles()->update([
                 'estado' => 'cancelado',
@@ -404,8 +474,38 @@ class OrdenPagoService
 
             $orden->update([
                 'estado' => 'cancelada',
+                'cancelada_en' => now(),
+                'cancelada_por_user_id' => $userId,
+                'origen_cancelacion' => $origen,
             ]);
         }, 3);
+    }
+
+    protected function validarOrdenCancelable(
+        OrdenPago $orden,
+        \Illuminate\Support\Collection $detalles
+    ): void {
+        if (
+            $orden->estado !== 'pendiente'
+            || $orden->confirmada_en !== null
+            || $detalles->isEmpty()
+        ) {
+            throw ValidationException::withMessages([
+                'orden' => 'Esta orden ya no está disponible para cancelación.',
+            ]);
+        }
+
+        $tienePagos = $detalles->contains(
+            fn ($detalle) =>
+                $detalle->aplicacion_pago_id !== null
+                || $detalle->estado !== 'pendiente'
+        );
+
+        if ($tienePagos) {
+            throw ValidationException::withMessages([
+                'orden' => 'La orden tiene pagos aplicados o detalles procesados y no puede cancelarse.',
+            ]);
+        }
     }
     /**
      * Convierte un decimal monetario a centavos sin utilizar float.

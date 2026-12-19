@@ -143,6 +143,8 @@ class ZonaPagosService
                     'orden.id as orden_pago_id',
                     'orden.referencia',
                     'orden.estado',
+                    'orden.user_id',
+                    'orden.confirmada_en',
                 ])
                 ->orderByDesc('orden.id')
                 ->get()
@@ -151,12 +153,34 @@ class ZonaPagosService
                 );
         }
 
+        $ordenesNoCancelables = collect();
+
+        $ordenIds = $ordenesActivasPorMovimiento
+            ->pluck('orden_pago_id')
+            ->unique()
+            ->values();
+
+        if ($ordenIds->isNotEmpty()) {
+            $ordenesNoCancelables = DB::table('ordenes_pago_detalles')
+                ->whereIn('orden_pago_id', $ordenIds)
+                ->where(function ($query) {
+                    $query->where('estado', '!=', 'pendiente')
+                        ->orWhereNull('estado')
+                        ->orWhereNotNull('aplicacion_pago_id');
+                })
+                ->distinct()
+                ->pluck('orden_pago_id')
+                ->map(fn ($id) => (int) $id);
+        }
+
         $totalPendiente = 0.0;
         $cantidadObligaciones = 0;
 
         $resultado = $datosEstudiantes
             ->map(function (array $datos) use (
                 $ordenesActivasPorMovimiento,
+                $ordenesNoCancelables,
+                $userId,
                 &$totalPendiente,
                 &$cantidadObligaciones
             ) {
@@ -166,6 +190,8 @@ class ZonaPagosService
                 $obligaciones = $datos['obligaciones']
                     ->map(function (array $obligacion) use (
                         $ordenesActivasPorMovimiento,
+                        $ordenesNoCancelables,
+                        $userId,
                         &$totalPendiente,
                         &$cantidadObligaciones
                     ) {
@@ -190,6 +216,15 @@ class ZonaPagosService
                         return [
                             'movimiento_id' =>
                                 $movimientoId,
+
+                            'puede_cancelar_orden' =>
+                                $ordenActiva !== null
+                                && (int) $ordenActiva->user_id === $userId
+                                && $ordenActiva->estado === 'pendiente'
+                                && $ordenActiva->confirmada_en === null
+                                && ! $ordenesNoCancelables->contains(
+                                    (int) $ordenActiva->orden_pago_id
+                                ),
 
                             'concepto_cobro_id' =>
                                 $obligacion['concepto_cobro_id']

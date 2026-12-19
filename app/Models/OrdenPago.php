@@ -36,6 +36,9 @@ class OrdenPago extends Model
         'confirmada_en',
         'rechazada_en',
         'expira_en',
+        'cancelada_en',
+        'cancelada_por_user_id',
+        'origen_cancelacion',
     ];
 
     protected $casts = [
@@ -51,6 +54,8 @@ class OrdenPago extends Model
         'confirmada_en' => 'datetime',
         'rechazada_en' => 'datetime',
         'expira_en' => 'datetime',
+        'cancelada_en' => 'datetime',
+        'cancelada_por_user_id' => 'integer',
     ];
 
     /*
@@ -62,6 +67,14 @@ class OrdenPago extends Model
     public function usuario(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function usuarioCancelacion(): BelongsTo
+    {
+        return $this->belongsTo(
+            User::class,
+            'cancelada_por_user_id'
+        );
     }
 
 

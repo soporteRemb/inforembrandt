@@ -93,6 +93,8 @@ class ZonaPagos extends Page
 
     public ?string $ultimaOrdenReferencia = null;
 
+    public ?int $ordenPagoCancelarId = null;
+
     /*
     |--------------------------------------------------------------------------
     | ACCESO
@@ -160,6 +162,91 @@ class ZonaPagos extends Page
     | SELECCIÓN
     |--------------------------------------------------------------------------
     */
+
+    public function solicitarReintentoPago(int $ordenId): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        $this->cargarZonaPagos();
+
+        $ordenDisponible = collect($this->estudiantes)
+            ->flatMap(
+                fn (array $estudiante) =>
+                    $estudiante['obligaciones'] ?? []
+            )
+            ->contains(
+                fn (array $obligacion) =>
+                    (int) ($obligacion['orden_pago_id'] ?? 0)
+                        === $ordenId
+                    && ($obligacion['puede_cancelar_orden'] ?? false)
+            );
+
+        if (! $ordenDisponible) {
+            Notification::make()
+                ->title('El intento de pago ya no está disponible')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $this->ordenPagoCancelarId = $ordenId;
+    }
+
+    public function cerrarReintentoPago(): void
+    {
+        $this->ordenPagoCancelarId = null;
+    }
+
+    public function confirmarReintentoPago(): void
+    {
+        abort_unless(static::canAccess(), 403);
+
+        if (! $this->ordenPagoCancelarId) {
+            return;
+        }
+
+        $ordenId = $this->ordenPagoCancelarId;
+
+        try {
+            app(OrdenPagoService::class)
+                ->cancelarOrdenDesdePortal($ordenId);
+        } catch (ValidationException $e) {
+            $this->cerrarReintentoPago();
+
+            $this->cargarZonaPagos();
+            $this->cargarPagosRecientes();
+
+            Notification::make()
+                ->title('No fue posible cancelar el intento de pago')
+                ->body($e->validator->errors()->first())
+                ->warning()
+                ->send();
+
+            return;
+        } catch (Throwable $e) {
+            report($e);
+
+            Notification::make()
+                ->title('No fue posible cancelar el intento de pago')
+                ->body('Intenta nuevamente o comunícate con el colegio.')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $this->cerrarReintentoPago();
+
+        $this->cargarZonaPagos();
+        $this->cargarPagosRecientes();
+
+        Notification::make()
+            ->title('Ya puedes intentar tu pago nuevamente')
+            ->body('Selecciona los cobros que deseas pagar y continúa con el proceso de pago.')
+            ->success()
+            ->send();
+    }
 
     public function updatedSeleccionados(): void
     {

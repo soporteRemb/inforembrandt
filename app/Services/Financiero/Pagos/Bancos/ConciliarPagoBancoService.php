@@ -252,6 +252,19 @@ class ConciliarPagoBancoService
 
             $carteraHistorica = $carteraActual;
 
+            $ordenesAplicables = $ordenes
+                ->filter(fn ($orden) =>
+                    Carbon::parse($orden->created_at)->lte($fechaPago)
+                )
+                ->values();
+
+            $detallesAplicables = $detalles
+                ->whereIn(
+                    'orden_pago_id',
+                    $ordenesAplicables->pluck('id')
+                )
+                ->values();
+
             $pendiente = $total;
             $cola = [];
             $distribucion = [];
@@ -263,13 +276,13 @@ class ConciliarPagoBancoService
             |--------------------------------------------------------------------------
             */
 
-            if ($detalles->isNotEmpty()) {
-                foreach ($ordenes as $orden) {
+            if ($detallesAplicables->isNotEmpty()) {
+                foreach ($ordenesAplicables as $orden) {
                     if ($pendiente <= 0) {
                         break;
                     }
 
-                    $detallesOrden = $detalles
+                    $detallesOrden = $detallesAplicables
                         ->where('orden_pago_id', $orden->id)
                         ->sortBy(function ($detalle) use (
                             $carteraActual
@@ -440,6 +453,142 @@ class ConciliarPagoBancoService
                 }
             }
 
+            /*
+            |--------------------------------------------------------------------------
+            | Distribuir excedentes entre las demás obligaciones pendientes
+            |--------------------------------------------------------------------------
+            */
+
+            if ($pendiente > 0 && $detallesAplicables->isNotEmpty()) {
+                foreach ($carteraHistorica as $movimientoId => $historica) {
+                    if ($pendiente <= 0) {
+                        break;
+                    }
+
+                    $actual = $carteraActual->get($movimientoId);
+
+                    $saldoActual = $this->centavos(
+                        $actual['saldo_pendiente'] ?? 0
+                    );
+
+                    $saldoHistorico = $this->centavos(
+                        $historica['saldo_pendiente'] ?? 0
+                    );
+
+                    if (
+                        $saldoActual !== $saldoHistorico
+                        || ! $movimientos->has($movimientoId)
+                    ) {
+                        throw new DomainException(
+                            'Existen diferencias entre la cartera '
+                            . 'histórica y la cartera actual.'
+                        );
+                    }
+
+                    $valorDistribuido = $distribucion[$movimientoId] ?? 0;
+
+                    $saldoRestante = $saldoActual - $valorDistribuido;
+
+                    if ($saldoRestante <= 0) {
+                        continue;
+                    }
+
+                    $valor = min($pendiente, $saldoRestante);
+
+                    $nuevoValorDistribuido = $valorDistribuido + $valor;
+
+                    if ($valorDistribuido > 0) {
+                        foreach ($cola as $indice => $fila) {
+                            if ((int) $fila['movimiento_id'] === (int) $movimientoId) {
+                                $cola[$indice]['valor_recibido'] =
+                                    $nuevoValorDistribuido / 100;
+
+                                break;
+                            }
+                        }
+                    } else {
+                        $cola[] = $this->prepararFila(
+                            $actual,
+                            $valor,
+                            $formaPago->id,
+                            $fechaPago,
+                            $noPago
+                        );
+                    }
+
+                    $distribucion[$movimientoId] = $nuevoValorDistribuido;
+
+                    $pendiente -= $valor;
+                }
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            |  Sincronizar detalles de órdenes con la distribución final
+            |--------------------------------------------------------------------------
+            */
+
+            foreach ($detalles as $detalle) {
+                $movimientoId = (int)
+                    $detalle->movimiento_cartera_estudiante_id;
+
+                $valorAplicado = $distribucion[$movimientoId] ?? 0;
+
+                if ($valorAplicado <= 0) {
+                    continue;
+                }
+
+                $obligacion = $carteraActual->get($movimientoId);
+
+                $saldoActual = $this->centavos(
+                    $obligacion['saldo_pendiente'] ?? 0
+                );
+
+                $detallesActualizar[$detalle->id] = [
+                    'estado' => $valorAplicado >= $saldoActual
+                        ? 'confirmado'
+                        : 'parcial',
+                    'movimiento_id' => $movimientoId,
+                ];
+            }
+
+
+            /*
+            |--------------------------------------------------------------------------
+            | Liberar detalles pendientes de órdenes posteriores afectadas
+            |--------------------------------------------------------------------------
+            */
+
+            $ordenesPosteriores = $ordenes
+                ->whereNotIn('id', $ordenesAplicables->pluck('id'));
+
+            foreach ($ordenesPosteriores as $orden) {
+                $detallesOrden = $detalles
+                    ->where('orden_pago_id', $orden->id);
+
+                $ordenAfectada = $detallesOrden->contains(
+                    fn ($detalle) =>
+                        ($distribucion[
+                            (int) $detalle->movimiento_cartera_estudiante_id
+                        ] ?? 0) > 0
+                );
+
+                if (! $ordenAfectada) {
+                    continue;
+                }
+
+                foreach ($detallesOrden as $detalle) {
+                    if (isset($detallesActualizar[$detalle->id])) {
+                        continue;
+                    }
+
+                    $detallesActualizar[$detalle->id] = [
+                        'estado' => 'cancelado',
+                        'movimiento_id' => (int)
+                            $detalle->movimiento_cartera_estudiante_id,
+                    ];
+                }
+            }
             /*
             |--------------------------------------------------------------------------
             | Registrar operación financiera

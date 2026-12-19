@@ -1354,6 +1354,29 @@
                                             </div>
                                         @endif
 
+                                        @if($obligacion['puede_cancelar_orden'] ?? false)
+                                            <div style="margin-top:8px;">
+
+                                                <div class="text-xs text-gray-500">
+                                                    ¿Tuviste problemas al realizar el pago?
+                                                </div>
+
+                                                <x-filament::button
+                                                    type="button"
+                                                    color="danger"
+                                                    size="xs"
+                                                    outlined
+                                                    icon="heroicon-o-arrow-path"
+                                                    wire:click="solicitarReintentoPago({{ (int) $obligacion['orden_pago_id'] }})"
+                                                    wire:loading.attr="disabled"
+                                                    style="margin-top:5px;"
+                                                >
+                                                    Volver a intentar el pago
+                                                </x-filament::button>
+
+                                            </div>
+                                        @endif
+
                                     </div>
 
                                     <div class="zp-period-cell">
@@ -1853,6 +1876,212 @@
         </div>
 
     </div>
+
+
+
+
+
+
+
+
+
+
+
+
+    {{-- MODAL REINTENTO DE PAGO --}}
+    @if($ordenPagoCancelarId !== null)
+
+        <div
+            class="zp-modal-backdrop"
+            wire:click.self="cerrarReintentoPago"
+        >
+
+            <div
+                class="zp-modal"
+                style="
+                    width:calc(100% - 24px);
+                    max-width:540px;
+                    max-height:90vh;
+                    overflow-y:auto;
+                "
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="zp-reintento-titulo"
+            >
+
+                <div class="zp-modal-header">
+
+                    <div
+                        class="zp-modal-title"
+                        id="zp-reintento-titulo"
+                    >
+                        ¿No pudiste completar tu pago?
+                    </div>
+
+                    <button
+                        type="button"
+                        wire:click="cerrarReintentoPago"
+                        class="zp-modal-close"
+                        aria-label="Cerrar"
+                    >
+                        <x-heroicon-o-x-mark />
+                    </button>
+
+                </div>
+
+                <div
+                    class="zp-modal-body"
+                    style="
+                        padding:24px;
+                        box-sizing:border-box;
+                        font-size:14px;
+                        line-height:1.6;
+                    "
+                >
+
+                    {{-- Icono de advertencia --}}
+                    <div
+                        style="
+                            display:flex;
+                            justify-content:center;
+                            margin-bottom:20px;
+                        "
+                    >
+                        <div
+                            style="
+                                display:flex;
+                                align-items:center;
+                                justify-content:center;
+                                width:64px;
+                                height:64px;
+                                border-radius:50%;
+                                background:#fff7ed;
+                                color:#d97706;
+                            "
+                        >
+                            <x-heroicon-o-exclamation-triangle
+                                style="width:36px;height:36px;"
+                            />
+                        </div>
+                    </div>
+
+                    {{-- Advertencia de pago realizado --}}
+                    <div
+                        style="
+                            padding:14px 16px;
+                            margin-bottom:14px;
+                            background:#fef2f2;
+                            border:1px solid #fecaca;
+                            border-radius:10px;
+                            color:#374151;
+                        "
+                    >
+                        <strong style="color:#b91c1c;">
+                            Si ya realizaste el pago en el banco:
+                        </strong>
+
+                        <p style="margin-top:6px;">
+                            No vuelvas a realizarlo.
+                            Espera a que el colegio confirme tu pago.
+                        </p>
+                    </div>
+
+                    {{-- Pago fallido o no completado --}}
+                    <div
+                        style="
+                            padding:14px 16px;
+                            margin-bottom:18px;
+                            background:#f8fafc;
+                            border:1px solid #e2e8f0;
+                            border-radius:10px;
+                            color:#374151;
+                        "
+                    >
+                        <strong style="color:#1f2937;">
+                            Si el pago falló o no lo completaste:
+                        </strong>
+
+                        <p style="margin-top:6px;">
+                            Puedes cancelar el intento anterior
+                            para volver a seleccionar los cobros
+                            que deseas pagar e intentarlo nuevamente.
+                        </p>
+                    </div>
+
+                    {{-- Información adicional --}}
+                    <div
+                        style="
+                            display:flex;
+                            align-items:flex-start;
+                            gap:8px;
+                            margin-bottom:20px;
+                            color:#6b7280;
+                            font-size:12px;
+                            line-height:1.6;
+                        "
+                    >
+                        <x-heroicon-o-information-circle
+                            style="
+                                width:18px;
+                                height:18px;
+                                flex-shrink:0;
+                                margin-top:1px;
+                            "
+                        />
+
+                        <span>
+                            Se cancelará el intento de pago anterior.
+                            Esto no elimina tus deudas ni cancela
+                            pagos realizados en el banco.
+                        </span>
+                    </div>
+
+                    {{-- Botones de confirmación --}}
+                    <div
+                        style="
+                            display:flex;
+                            flex-direction:column;
+                            gap:10px;
+                            padding-top:18px;
+                            border-top:1px solid #e5e7eb;
+                        "
+                    >
+                        <x-filament::button
+                            type="button"
+                            color="danger"
+                            wire:click="confirmarReintentoPago"
+                            wire:loading.attr="disabled"
+                            style="
+                                width:100%;
+                                min-height:42px;
+                                white-space:normal;
+                            "
+                        >
+                            No pagué, quiero intentarlo de nuevo
+                        </x-filament::button>
+
+                        <x-filament::button
+                            type="button"
+                            color="gray"
+                            outlined
+                            wire:click="cerrarReintentoPago"
+                            wire:loading.attr="disabled"
+                            style="
+                                width:100%;
+                                min-height:42px;
+                            "
+                        >
+                            Volver sin hacer cambios
+                        </x-filament::button>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    @endif
 
 
 

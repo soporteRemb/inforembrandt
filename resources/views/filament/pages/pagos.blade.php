@@ -5322,9 +5322,53 @@
                                                     default => '#475569',
                                                 } }};
                                             ">
-                                                {{ ucfirst($orden['estado']) }}
-                                            </span>
-                                        </td>
+                                                        {{ ucfirst($orden['estado']) }}
+                                                    </span>
+
+                                                    @if($orden['estado'] === 'cancelada' && !empty($orden['origen_cancelacion']))
+
+                                                        <div
+                                                            style="
+                                                                margin-top:5px;
+                                                                font-size:11px;
+                                                                line-height:1.6;
+                                                            "
+                                                        >
+
+                                                            @if($orden['origen_cancelacion'] === 'portal_acudiente')
+
+                                                                <div style="color:#1d4ed8; font-weight:600;">
+                                                                    Cancelada desde el portal de acudientes
+                                                                </div>
+
+                                                            @elseif($orden['origen_cancelacion'] === 'administracion')
+
+                                                                <div style="color:#475569; font-weight:600;">
+                                                                    Cancelada desde administración
+                                                                </div>
+
+                                                            @endif
+
+                                                            @if(!empty($orden['usuario_cancelacion']))
+
+                                                                <div style="color:#64748b;">
+                                                                    Por: {{ $orden['usuario_cancelacion'] }}
+                                                                </div>
+
+                                                            @endif
+
+                                                            @if(!empty($orden['fecha_cancelacion']))
+
+                                                                <div style="color:#64748b;">
+                                                                    {{ $orden['fecha_cancelacion'] }}
+                                                                </div>
+
+                                                            @endif
+
+                                                        </div>
+
+                                                    @endif
+                                                </td>
 
                                         <td>
                                             @if($orden['cancelable'])

@@ -429,9 +429,15 @@ class RevertirImportacionBancoService
             |--------------------------------------------------------------------------
             */
 
+            $ordenPosterior = $posterior['orden'] + [
+                'cancelada_en' => null,
+                'cancelada_por_user_id' => null,
+                'origen_cancelacion' => null,
+            ];
+
             if (
                 ! $ordenActual
-                || (array) $ordenActual != $posterior['orden']
+                || (array) $ordenActual != $ordenPosterior
                 || $detallesActuales != $posterior['detalles']
             ) {
                 throw ValidationException::withMessages([
@@ -524,6 +530,77 @@ class RevertirImportacionBancoService
                 }
 
                 $detallesRestaurar[] = $detalle;
+            }
+
+            /*
+            * Impedir que la restauración genere obligaciones
+            * vinculadas simultáneamente a dos órdenes activas.
+            */
+            $movimientosRestaurar = collect($anterior['detalles'])
+                ->where('estado', 'pendiente')
+                ->pluck('movimiento_cartera_estudiante_id')
+                ->unique()
+                ->sort()
+                ->values();
+
+            if ($movimientosRestaurar->isNotEmpty()) {
+                \App\Models\MovimientoCarteraEstudiante::query()
+                    ->whereIn('id', $movimientosRestaurar)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get(['id']);
+
+                $conflicto = DB::table('ordenes_pago_detalles as d')
+                    ->join(
+                        'ordenes_pago as o',
+                        'o.id',
+                        '=',
+                        'd.orden_pago_id'
+                    )
+                    ->join(
+                        'students as e',
+                        'e.id',
+                        '=',
+                        'd.student_id'
+                    )
+                    ->whereIn(
+                        'd.movimiento_cartera_estudiante_id',
+                        $movimientosRestaurar
+                    )
+                    ->where('o.id', '!=', $registro->orden_pago_id)
+                    ->whereIn('o.estado', ['pendiente', 'procesando'])
+                    ->where('d.estado', 'pendiente')
+                    ->orderBy('o.id')
+                    ->lockForUpdate()
+                    ->first([
+                        'o.referencia',
+                        'o.total',
+                        'e.primer_nombre',
+                        'e.segundo_nombre',
+                        'e.primer_apellido',
+                        'e.segundo_apellido',
+                    ]);
+
+                if ($conflicto) {
+                    $nombreEstudiante = trim(implode(' ', array_filter([
+                        $conflicto->primer_nombre,
+                        $conflicto->segundo_nombre,
+                        $conflicto->primer_apellido,
+                        $conflicto->segundo_apellido,
+                    ])));
+
+                    throw ValidationException::withMessages([
+                        'reversion' =>
+                            'No es posible reversar la importación bancaria. '
+                            . 'Existen obligaciones vinculadas a otra orden de pago activa. '
+                            . 'Estudiante: ' . $nombreEstudiante . '. '
+                            . 'Orden que genera el conflicto: '
+                            . $conflicto->referencia . '. '
+                            . 'Valor: $'
+                            . number_format((float) $conflicto->total, 0, ',', '.')
+                            . '. Verifique el estado de la orden antes de continuar.',
+                    ]);
+                }
             }
 
             $restauraciones[] = [

@@ -2298,7 +2298,7 @@ class Pagos extends Page
                     ->where('sede_id', $this->sede_id)
                     ->where('periodo_lectivo_id', $this->periodo_lectivo_id);
             })
-            ->with('detalles')
+            ->with(['detalles', 'usuarioCancelacion'])
             ->latest()
             ->orderByDesc('id')
             ->get()
@@ -2310,6 +2310,12 @@ class Pagos extends Page
                     'metodo_pago' => strtoupper($orden->metodo_pago),
                     'total' => (float) $orden->total,
                     'estado' => $orden->estado,
+
+                    'origen_cancelacion' => $orden->origen_cancelacion,
+
+                    'usuario_cancelacion' => $orden->usuarioCancelacion?->name,
+
+                    'fecha_cancelacion' => $orden->cancelada_en?->format('d/m/Y h:i:s a'),
 
                     'varios_estudiantes' => $orden->detalles
                         ->pluck('student_id')
