@@ -237,6 +237,9 @@ class ResumenIngresosService
                     'fecha' => $recibo->created_at
                         ->format('d/m/Y'),
 
+                    'hora' => $recibo->created_at
+                        ->format('H:i:s'),
+
                     'recibo' => $recibo->numero_recibo,
 
                     'codigo' => $esOtrosIngresos

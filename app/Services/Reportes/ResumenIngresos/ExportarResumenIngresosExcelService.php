@@ -36,7 +36,7 @@ class ExportarResumenIngresosExcelService
 
         $hoja = $spreadsheet->getActiveSheet();
 
-        $hoja->setTitle('Resumen de ingresos');
+        $hoja->setTitle('RESUMEN DE INGRESOS');
 
         $this->construirEncabezado(
             $hoja,
@@ -107,21 +107,21 @@ class ExportarResumenIngresosExcelService
             $contexto['fecha_hasta']
         )->format('d/m/Y');
 
-        $hoja->mergeCells('A1:O1');
+        $hoja->mergeCells('A1:Q1');
 
         $hoja->setCellValue(
             'A1',
             'COLEGIO REMBRANDT'
         );
 
-        $hoja->mergeCells('A2:O2');
+        $hoja->mergeCells('A2:Q2');
 
         $hoja->setCellValue(
             'A2',
             "RESUMEN DE INGRESOS {$tipoIngresos}"
         );
 
-        $hoja->mergeCells('A3:O3');
+        $hoja->mergeCells('A3:Q3');
 
         $this->escribirTexto(
             $hoja,
@@ -132,23 +132,23 @@ class ExportarResumenIngresosExcelService
             . "HASTA: {$fechaHasta}"
         );
 
-        $hoja->getStyle('A1:O3')
+        $hoja->getStyle('A1:Q3')
             ->getAlignment()
             ->setHorizontal(
                 Alignment::HORIZONTAL_CENTER
             );
 
-        $hoja->getStyle('A1:O1')
+        $hoja->getStyle('A1:Q1')
             ->getFont()
             ->setBold(true)
             ->setSize(16);
 
-        $hoja->getStyle('A2:O2')
+        $hoja->getStyle('A2:Q2')
             ->getFont()
             ->setBold(true)
             ->setSize(13);
 
-        $hoja->getStyle('A3:O3')
+        $hoja->getStyle('A3:Q3')
             ->getFont()
             ->setSize(11);
 
@@ -174,20 +174,22 @@ class ExportarResumenIngresosExcelService
     ): int {
         $encabezados = [
             'A' => 'FECHA',
-            'B' => 'RECIBO',
-            'C' => 'CÓDIGO',
-            'D' => 'DOCUMENTO',
-            'E' => 'NOMBRE DE ALUMNO',
-            'F' => 'CONCEPTO DE PAGO',
-            'G' => 'VALOR',
-            'H' => 'DCTO.',
-            'I' => 'CURSO',
-            'J' => 'CONSIGNACIÓN',
-            'K' => 'FECHA PAGO',
-            'L' => 'BANCO',
-            'M' => 'OPERARIO',
-            'N' => 'N.º',
-            'O' => 'OBSERVACIONES',
+            'B' => 'HORA',
+            'C' => 'RECIBO',
+            'D' => 'CÓDIGO',
+            'E' => 'DOCUMENTO',
+            'F' => 'NOMBRE DE ALUMNO',
+            'G' => 'CÓDIGO DE CONCEPTO',
+            'H' => 'CONCEPTO DE PAGO',
+            'I' => 'VALOR',
+            'J' => 'DCTO.',
+            'K' => 'CURSO',
+            'L' => 'CONSIGNACIÓN',
+            'M' => 'FECHA PAGO',
+            'N' => 'BANCO',
+            'O' => 'OPERARIO',
+            'P' => 'N.º',
+            'Q' => 'OBSERVACIONES',
         ];
 
         foreach ($encabezados as $columna => $titulo) {
@@ -199,7 +201,7 @@ class ExportarResumenIngresosExcelService
 
         $this->aplicarEstiloEncabezado(
             $hoja,
-            'A4:O4'
+            'A4:Q4'
         );
 
         $hoja->getRowDimension(4)
@@ -217,81 +219,93 @@ class ExportarResumenIngresosExcelService
             $this->escribirTexto(
                 $hoja,
                 "B{$fila}",
-                $registro['recibo']
+                $registro['hora']
             );
 
             $this->escribirTexto(
                 $hoja,
                 "C{$fila}",
-                $registro['codigo']
+                $registro['recibo']
             );
 
             $this->escribirTexto(
                 $hoja,
                 "D{$fila}",
-                $registro['documento']
+                $registro['codigo']
             );
 
             $this->escribirTexto(
                 $hoja,
                 "E{$fila}",
-                $registro['nombre_alumno']
+                $registro['documento']
             );
 
             $this->escribirTexto(
                 $hoja,
                 "F{$fila}",
+                $registro['nombre_alumno']
+            );
+
+            $this->escribirTexto(
+                $hoja,
+                "G{$fila}",
+                $registro['codigo_concepto']
+            );
+
+            $this->escribirTexto(
+                $hoja,
+                "H{$fila}",
                 $registro['concepto']
             );
 
             $hoja->setCellValue(
-                "G{$fila}",
+                "I{$fila}",
                 (float) $registro['valor']
             );
 
             $hoja->setCellValue(
-                "H{$fila}",
+                "J{$fila}",
                 (float) $registro['descuento']
             );
 
             $this->escribirTexto(
                 $hoja,
-                "I{$fila}",
+                "K{$fila}",
                 $registro['curso']
             );
 
             $this->escribirTexto(
                 $hoja,
-                "J{$fila}",
+                "L{$fila}",
                 $registro['consignacion']
             );
 
             $this->escribirFecha(
                 $hoja,
-                "K{$fila}",
+                "M{$fila}",
                 $registro['fecha_pago']
             );
 
             $this->escribirTexto(
                 $hoja,
-                "L{$fila}",
+                "N{$fila}",
                 $registro['banco']
             );
 
             $this->escribirTexto(
                 $hoja,
-                "M{$fila}",
+                "O{$fila}",
                 $registro['operario']
             );
 
             $hoja->setCellValue(
-                "N{$fila}",
+                "P{$fila}",
                 (int) $registro['numero']
             );
 
             $this->escribirTexto(
                 $hoja,
-                "O{$fila}",
+                "Q{$fila}",
                 $registro['observaciones']
             );
 
@@ -309,18 +323,18 @@ class ExportarResumenIngresosExcelService
         if ($ultimaFilaDetalle >= 5) {
             $this->aplicarBordes(
                 $hoja,
-                "A5:O{$ultimaFilaDetalle}"
+                "A5:Q{$ultimaFilaDetalle}"
             );
 
             $hoja->getStyle(
-                "G5:H{$ultimaFilaDetalle}"
+                "I5:J{$ultimaFilaDetalle}"
             )->getNumberFormat()
                 ->setFormatCode(
                     self::FORMATO_MONEDA
                 );
 
             foreach (
-                ['A', 'B', 'C', 'D', 'I', 'J', 'K', 'N']
+                ['A', 'B', 'C', 'D', 'E', 'G', 'K', 'L', 'M', 'P']
                 as $columna
             ) {
                 $hoja->getStyle(
@@ -331,18 +345,15 @@ class ExportarResumenIngresosExcelService
                     );
             }
 
-            $hoja->setAutoFilter(
-                "A4:O{$ultimaFilaDetalle}"
-            );
         } else {
-            $hoja->mergeCells("A{$fila}:O{$fila}");
+            $hoja->mergeCells("A{$fila}:Q{$fila}");
 
             $hoja->setCellValue(
                 "A{$fila}",
-                'No se encontraron registros para las fechas seleccionadas.'
+                'NO SE ENCONTRARON REGISTROS PARA LAS FECHAS SELECCIONADAS.'
             );
 
-            $hoja->getStyle("A{$fila}:O{$fila}")
+            $hoja->getStyle("A{$fila}:Q{$fila}")
                 ->getAlignment()
                 ->setHorizontal(
                     Alignment::HORIZONTAL_CENTER
@@ -357,7 +368,7 @@ class ExportarResumenIngresosExcelService
         |--------------------------------------------------------------------------
         */
 
-        $hoja->mergeCells("A{$fila}:F{$fila}");
+        $hoja->mergeCells("A{$fila}:H{$fila}");
 
         $hoja->setCellValue(
             "A{$fila}",
@@ -365,21 +376,21 @@ class ExportarResumenIngresosExcelService
         );
 
         $hoja->setCellValue(
-            "G{$fila}",
+            "I{$fila}",
             (float) $resultado['total_ingresos']
         );
 
         $hoja->setCellValue(
-            "M{$fila}",
+            "O{$fila}",
             'REGISTROS'
         );
 
         $hoja->setCellValue(
-            "N{$fila}",
+            "P{$fila}",
             (int) $resultado['cantidad_registros']
         );
 
-        $hoja->getStyle("G{$fila}")
+        $hoja->getStyle("I{$fila}")
             ->getNumberFormat()
             ->setFormatCode(
                 self::FORMATO_MONEDA
@@ -387,7 +398,7 @@ class ExportarResumenIngresosExcelService
 
         $this->aplicarEstiloTotal(
             $hoja,
-            "A{$fila}:O{$fila}"
+            "A{$fila}:Q{$fila}"
         );
 
         return $fila + 3;
@@ -447,7 +458,7 @@ class ExportarResumenIngresosExcelService
         )->sum('descuento');
 
         $hoja->mergeCells(
-            "A{$fila}:F{$fila}"
+            "A{$fila}:H{$fila}"
         );
 
         $hoja->setCellValue(
@@ -456,11 +467,11 @@ class ExportarResumenIngresosExcelService
         );
 
         $hoja->setCellValue(
-            "G{$fila}",
+            "I{$fila}",
             (float) $totalDescuentos
         );
 
-        $hoja->getStyle("G{$fila}")
+        $hoja->getStyle("I{$fila}")
             ->getNumberFormat()
             ->setFormatCode(
                 self::FORMATO_MONEDA
@@ -468,7 +479,7 @@ class ExportarResumenIngresosExcelService
 
         $this->aplicarEstiloTotal(
             $hoja,
-            "A{$fila}:G{$fila}"
+            "A{$fila}:I{$fila}"
         );
 
         return $fila + 3;
@@ -561,7 +572,7 @@ class ExportarResumenIngresosExcelService
         array $resultado
     ): int {
         $hoja->mergeCells(
-            "A{$fila}:G{$fila}"
+            "A{$fila}:I{$fila}"
         );
 
         $hoja->setCellValue(
@@ -571,7 +582,7 @@ class ExportarResumenIngresosExcelService
 
         $this->aplicarEstiloEncabezado(
             $hoja,
-            "A{$fila}:G{$fila}"
+            "A{$fila}:I{$fila}"
         );
 
         $fila++;
@@ -583,7 +594,7 @@ class ExportarResumenIngresosExcelService
         */
 
         $hoja->mergeCells(
-            "A{$fila}:E{$fila}"
+            "A{$fila}:G{$fila}"
         );
 
         $hoja->setCellValue(
@@ -592,23 +603,23 @@ class ExportarResumenIngresosExcelService
         );
 
         $hoja->setCellValue(
-            "F{$fila}",
+            "H{$fila}",
             'REGISTROS'
         );
 
         $hoja->setCellValue(
-            "G{$fila}",
+            "I{$fila}",
             'TOTAL INGRESOS'
         );
 
-        $hoja->getStyle("A{$fila}:G{$fila}")
+        $hoja->getStyle("A{$fila}:I{$fila}")
             ->getFont()
             ->setBold(true);
 
 
         $this->aplicarBordes(
             $hoja,
-            "A{$fila}:G{$fila}"
+            "A{$fila}:I{$fila}"
         );
 
         $fila++;
@@ -621,7 +632,7 @@ class ExportarResumenIngresosExcelService
 
         foreach ($registros as $registro) {
             $hoja->mergeCells(
-                "A{$fila}:E{$fila}"
+                "A{$fila}:G{$fila}"
             );
 
             $this->escribirTexto(
@@ -631,22 +642,22 @@ class ExportarResumenIngresosExcelService
             );
 
             $hoja->setCellValue(
-                "F{$fila}",
+                "H{$fila}",
                 (int) $registro['cantidad_registros']
             );
 
             $hoja->setCellValue(
-                "G{$fila}",
+                "I{$fila}",
                 (float) $registro['total_ingresos']
             );
 
-            $hoja->getStyle("F{$fila}")
+            $hoja->getStyle("H{$fila}")
                 ->getAlignment()
                 ->setHorizontal(
                     Alignment::HORIZONTAL_CENTER
                 );
 
-            $hoja->getStyle("G{$fila}")
+            $hoja->getStyle("I{$fila}")
                 ->getNumberFormat()
                 ->setFormatCode(
                     self::FORMATO_MONEDA
@@ -654,7 +665,7 @@ class ExportarResumenIngresosExcelService
 
             $this->aplicarBordes(
                 $hoja,
-                "A{$fila}:G{$fila}"
+                "A{$fila}:I{$fila}"
             );
 
             $fila++;
@@ -667,7 +678,7 @@ class ExportarResumenIngresosExcelService
         */
 
         $hoja->mergeCells(
-            "A{$fila}:E{$fila}"
+            "A{$fila}:G{$fila}"
         );
 
         $hoja->setCellValue(
@@ -676,24 +687,24 @@ class ExportarResumenIngresosExcelService
         );
 
         $hoja->setCellValue(
-            "F{$fila}",
+            "H{$fila}",
             (int) collect($registros)
                 ->sum('cantidad_registros')
         );
 
         $hoja->setCellValue(
-            "G{$fila}",
+            "I{$fila}",
             (float) collect($registros)
                 ->sum('total_ingresos')
         );
 
-        $hoja->getStyle("F{$fila}")
+        $hoja->getStyle("H{$fila}")
             ->getAlignment()
             ->setHorizontal(
                 Alignment::HORIZONTAL_CENTER
             );
 
-        $hoja->getStyle("G{$fila}")
+        $hoja->getStyle("I{$fila}")
             ->getNumberFormat()
             ->setFormatCode(
                 self::FORMATO_MONEDA
@@ -701,7 +712,7 @@ class ExportarResumenIngresosExcelService
 
         $this->aplicarEstiloTotal(
             $hoja,
-            "A{$fila}:G{$fila}"
+            "A{$fila}:I{$fila}"
         );
 
         return $fila + 3;
@@ -717,15 +728,15 @@ class ExportarResumenIngresosExcelService
         Worksheet $hoja,
         int $ultimaFila
     ): void {
-        $hoja->getStyle("A1:O{$ultimaFila}")
+        $hoja->getStyle("A1:Q{$ultimaFila}")
             ->getFont()
             ->setName('Calibri');
 
-        $hoja->getStyle("A4:O{$ultimaFila}")
+        $hoja->getStyle("A4:Q{$ultimaFila}")
             ->getFont()
             ->setSize(11);
 
-        $hoja->getStyle("A1:O{$ultimaFila}")
+        $hoja->getStyle("A1:Q{$ultimaFila}")
             ->getAlignment()
             ->setVertical(
                 Alignment::VERTICAL_CENTER
@@ -733,20 +744,22 @@ class ExportarResumenIngresosExcelService
 
         $anchos = [
             'A' => 14,
-            'B' => 12,
-            'C' => 15,
-            'D' => 18,
-            'E' => 42,
-            'F' => 36,
-            'G' => 20,
-            'H' => 16,
-            'I' => 11,
-            'J' => 22,
-            'K' => 15,
-            'L' => 23,
-            'M' => 22,
-            'N' => 9,
-            'O' => 24,
+            'B' => 13,
+            'C' => 12,
+            'D' => 15,
+            'E' => 18,
+            'F' => 42,
+            'G' => 25,
+            'H' => 36,
+            'I' => 20,
+            'J' => 16,
+            'K' => 11,
+            'L' => 22,
+            'M' => 15,
+            'N' => 23,
+            'O' => 22,
+            'P' => 9,
+            'Q' => 24,
         ];
 
         foreach ($anchos as $columna => $ancho) {
@@ -757,7 +770,6 @@ class ExportarResumenIngresosExcelService
         $hoja->getDefaultRowDimension()
             ->setRowHeight(19);
 
-        $hoja->freezePane('A5');
 
         $hoja->setShowGridlines(true);
     }
@@ -839,7 +851,7 @@ class ExportarResumenIngresosExcelService
     ): void {
         $hoja->setCellValueExplicit(
             $celda,
-            (string) ($valor ?? ''),
+            mb_strtoupper((string) ($valor ?? ''), 'UTF-8'),
             DataType::TYPE_STRING
         );
     }
